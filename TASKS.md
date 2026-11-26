@@ -37,7 +37,8 @@ task are listed in the last column.
 | 13 Internationalisation | Every string translatable, locale switching, first translations, multilingual admin texts | 6/6 | – | – | ✅ Done | – |
 | 14 Documentation | Guides per audience (seekers, data holders, administrators, operators, integrators, agent builders), a docs site | 9/9 | – | – | ✅ Done | – |
 | 15 Statistics and provenance | A Statistics page with counts over time and maps; harvest provenance in PROV-O; metadata health and complete harvests | 14/14 | – | – | ✅ Done | – |
-| **Total** | | **141/144** | **–** | **3** | | |
+| 16 Indexes of indexes | An index that indexes FDPs and other indexes; search everything or one index's FDPs | 0/8 | – | 8 | ⬜ Design in review | All eight |
+| **Total** | | **141/152** | **–** | **11** | | |
 
 ## Phase 0 — Foundations
 
@@ -264,3 +265,18 @@ copy it republishes came from, and how complete each FDP's metadata is.
 - [x] 15.11 Check before registering — *done: `fdpindex.precheck` (`POST /index/checks`, `GET /index/checks/{id}`, `GET /index/checks`): the root metadata as a ping's retrieval reads it, then the health report of a sample (200 pages, 5 children of each page, 2 minutes; `harvest(per_page=…)`), nothing stored, results kept an hour in memory; anyone when FDPs are accepted without an administrator, else administrators (setting `checkBeforeRegistering`: policy, anyone, admins); visitors under the ping rate limit, the deny list for all; Register page and a waiting FDP's page; links to pages the sample left unread are not findings, and a walk stopped at its limit does not report the required reach*
 - [x] 15.12 Declared conformance — *done: `fdpindex.conformance.declared` resolves each record's `dct:conformsTo` to a pack (by specification IRI) or to an FDP profile's SHACL (W3C Profiles Vocabulary, `prof:role/Validation` artifacts and `prof:isProfileOf` parents, fetched only from the FDP's own or allowed sites, cached a day in `declared_profile`, migration 0020); results as the pseudo-pack `declared` with `undeclared` and `unresolved` statuses; on by default, DCAT-AP opt-in; reports, record pages, Statistics and the settings page show it; the EHDS profile keeps HealthDCAT-AP and DCAT-AP as requirements*
 - [x] 15.13 Lenses — *done: each active pack is `required` or a `lens` (the default; the EHDS profile's two are required); FDP pages and Statistics show what records declare and what the index requires, and one lens at a time on request, worded as not claimed or with how many records declare it (the declared result names the packs a record claims); record pages mark lenses; search's Meets profile filter offers "Meets what it declares" (an internal value the feed never republishes)*
+
+## Phase 16 — Indexes of indexes
+
+An index that indexes FDPs and other indexes, as the FAIR Data Point idea
+has it: a network's index over a thematic index, or catalogues over
+catalogues. Visitors search everything, or the FDPs of one index.
+
+- [ ] 16.1 Design: how a parent takes a child, registration, which FDPs enter, depth and cycles, scope, checks, terms — *proposed 2026-11-26, [`docs/design/hierarchy.md`](docs/design/hierarchy.md), seven questions open*
+- [ ] 16.2 What every index publishes: RDF self-description at `/`, FDP roots in the feed with their state, `since` on the feed, the chain of derivation
+- [ ] 16.3 Connector protocol and DCAT sources (12.1 and 12.2, built here)
+- [ ] 16.4 The index kind: probe, ping and registration, membership, harvests of a child, leaving out FDPs
+- [ ] 16.5 One entry per FDP across direct and indirect paths; cycles
+- [ ] 16.6 Scope: the Index facet, `?via=`, the directory filter, the child index's page, the membership in SPARQL
+- [ ] 16.7 Checks below a child; the option to harvest a child's FDPs directly
+- [ ] 16.8 Documentation: administering hierarchies, data holders, API

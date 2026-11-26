@@ -91,3 +91,4 @@ nav:
       - design/provenance.md
       - design/metadata-health.md
       - design/benchmarks.md
+      - design/hierarchy.md

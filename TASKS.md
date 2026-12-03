@@ -33,12 +33,12 @@ task are listed in the last column.
 | 9 Expert and machine access | Field prefixes, raw predicates, extension facets, cursors, DCAT/OpenSearch output, bounding box, approximate counts | 9/9 | – | – | ✅ Done | – |
 | 10 Optional engines and extras | Semantic search, "did you mean", saved queries, SPARQL grammar | 4/4 | – | – | ✅ Done | – |
 | 11 Conformance and republication | Profile validation, conformance reports, DCAT-AP republication, EHDS profile, MCP | 8/8 | – | 0 | ✅ Done | – |
-| 12 Sources beyond FDPs | Connector protocol, DCAT-AP sources, CKAN and Molgenis | 0/3 | – | 3 | ⬜ Not started | All three |
+| 12 Sources beyond FDPs | Plain DCAT sources and loose DCAT records; selection and display settings; CKAN and Molgenis on request | 1/9 | – | 8 | 🟨 Design done | 12.2 to 12.9 |
 | 13 Internationalisation | Every string translatable, locale switching, first translations, multilingual admin texts | 6/6 | – | – | ✅ Done | – |
 | 14 Documentation | Guides per audience (seekers, data holders, administrators, operators, integrators, agent builders), a docs site | 9/9 | – | – | ✅ Done | – |
 | 15 Statistics and provenance | A Statistics page with counts over time and maps; harvest provenance in PROV-O; metadata health and complete harvests | 14/14 | – | – | ✅ Done | – |
 | 16 Indexes of indexes | An index that indexes FDPs and other indexes; search everything or one index's FDPs | 2/8 | – | 6 | 🟨 In progress | 16.3 to 16.8 |
-| **Total** | | **143/152** | **–** | **9** | | |
+| **Total** | | **144/158** | **–** | **14** | | |
 
 ## Phase 0 — Foundations
 
@@ -212,11 +212,17 @@ fdpneo-server) ask for beyond Phases 1–10: the catalogue tier.
 
 ### Phase 12 — Sources beyond FDPs
 
-Design note for review: `docs/design/sources.md` (connector protocol, DCAT endpoint and dump sources, CKAN via ckanext-dcat or a mapping, Molgenis EMX2 through its own FDP; five questions in §6).
+Plain DCAT first: data portals, institutional catalogues and loose DCAT records, registered one by one, read through DCAT's own relations instead of an FDP's containers. Design: [`docs/design/sources.md`](docs/design/sources.md).
 
-- [ ] 12.1 A connector protocol (probe, enumerate, fetch) with the FDP tree walk as its first implementation; traversal declared as data (navigation SHACL) instead of code
-- [ ] 12.2 DCAT-AP sources: a dereferenceable endpoint or a dump file
-- [ ] 12.3 CKAN and Molgenis bridges
+- [x] 12.1 Design — *done: decisions of 2026-12-03 in [`docs/design/sources.md`](docs/design/sources.md) §2: documents (dumps, Hydra-paged endpoints, resources on their own URLs) and loose records, followed down DCAT's relations; registered one by one, proposed by anyone and approved by an administrator; selection a setting (everything, or the network profile's and the source's filters); display a setting (mixed, the default, or apart). The first draft's connector protocol and navigation SHACL were dropped: a second reader beside the FDP walk is enough*
+- [ ] 12.2 The kind of source: `index_entry.kind` (migration), registration of a DCAT source, the root and its states, liveness checks, `kind` in the API and `GET /`
+- [ ] 12.3 The DCAT reader: documents, gzip, Hydra paging, splitting by subject, skolem IRIs for blank-node resources, DCAT navigation, conditional requests per document, removals and stale resources, limits; harvests and provenance as for FDPs
+- [ ] 12.4 Selection: the setting, the network profile's and the source's rules, what was left out
+- [ ] 12.5 Display: the setting, the Kind of source filter, badges, the directory group, Source in search, statistics and feed
+- [ ] 12.6 Checks: metadata health for DCAT sources, not-applicable FDP findings, the network profile's scope
+- [ ] 12.7 Client: registering a DCAT source, its page, the settings, seven languages
+- [ ] 12.8 Documentation: administering, data holders, API
+- [ ] 12.9 CKAN without `ckanext-dcat`, and Molgenis: only on request (CKAN with it is a DCAT source; Molgenis EMX2 is an FDP)
 
 ## Phase 13 — Internationalisation
 
@@ -274,7 +280,7 @@ catalogues. Visitors search everything, or the FDPs of one index.
 
 - [x] 16.1 Design: how a parent takes a child, registration, which FDPs enter, depth and cycles, scope, checks, terms — *done: [`docs/design/hierarchy.md`](docs/design/hierarchy.md), the seven recommendations agreed 2026-12-03 (copies through the child's catalogue, with direct harvests as a per-child option; children ping and wait for an administrator; all the child accepts, minus FDPs left out; every level below, cycles cut; an Index facet; the parent's verdict; FDP-O terms)*
 - [x] 16.2 What every index publishes — *done: `GET /` in RDF on request (`fdpindex.catalog.directory`): the index (`fdp-o:FAIRDataPointIndex`, `dcat:DataService`), its directory `#directory` listing the FDPs visitors can see with `dcat:service` and a record each with `fdp-o:indexState`, `dct:issued`, `fdp-o:fetchedAt`; FDP roots in the feed and OAI-PMH (`dcat:service`, typed `dcat:DataService` as `dcat:service` entails); `since` on the feed. FDP-O draft: `fdp-o:IndexState` and its five states, `fdp-o:indexState`, `fdp-o:indexedVia`, the index as a metadata service (local branch, commit bdbb793). The chain of derivation needs a child to copy from: 16.4*
-- [ ] 16.3 Connector protocol and DCAT sources (12.1 and 12.2, built here)
+- [ ] 16.3 Child indexes read through the DCAT reader of 12.3, with what is particular to an index (its directory, states, its own children)
 - [ ] 16.4 The index kind: probe, ping and registration, membership, harvests of a child (with the chain of derivation: `prov:wasDerivedFrom` the child's record, `fdp-o:indexedVia` the child), leaving out FDPs
 - [ ] 16.5 One entry per FDP across direct and indirect paths; cycles
 - [ ] 16.6 Scope: the Index facet, `?via=`, the directory filter, the child index's page, the membership in SPARQL

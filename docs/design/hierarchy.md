@@ -219,7 +219,7 @@ non-FDP sources; "sources" or "FDPs" in the wording) touch this design too.
 - 16.1 This design.
 - 16.2 What every index publishes: RDF self-description at `/`, FDP roots in
   the feed with their state, `since` on the feed, the chain of derivation.
-- 16.3 12.1 and 12.2: connector protocol and DCAT sources.
+- 16.3 Child indexes through the DCAT reader of phase 12 (12.3), with what is particular to an index.
 - 16.4 The index kind: probe, ping and registration, membership, harvests of
   a child, leaving out FDPs.
 - 16.5 One entry per FDP across direct and indirect paths; cycles.

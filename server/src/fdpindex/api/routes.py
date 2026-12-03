@@ -341,6 +341,7 @@ async def _detail(index: IndexService, entry_id: UUID) -> EntryDetailView:
     return EntryDetailView(
         uuid=str(entry.uuid),
         client_url=entry.client_url,
+        kind=entry.kind,
         state=api_state(entry, threshold),
         permit=entry.permit,
         current_metadata=metadata,
@@ -516,6 +517,7 @@ async def create_entry(
         permit=body.permit,
         harvest_enabled=options.harvest,
         harvest_interval=_interval(options.harvest_interval),
+        kind=body.kind,
     )
     return await _detail(index, outcome.entry.uuid)
 
@@ -534,11 +536,12 @@ async def create_entry(
 async def register(body: RegisterRequest, request: Request, index: Index) -> RegistrationView:
     """Self-service registration (addition): a ping whose retrieval runs before the answer.
 
-    The same deny list, rate limit and approval policy apply as to `POST /`.
+    The same deny list, rate limit and approval policy apply as to `POST /`. A DCAT
+    source (`kind: dcat`) always waits for an administrator's approval.
     The answer says whether the FDP's root metadata was found and valid, and
     whether the entry waits for approval.
     """
-    outcome = await index.register(body.client_url, remote_addr=_remote(request))
+    outcome = await index.register(body.client_url, remote_addr=_remote(request), kind=body.kind)
     entry = outcome.entry
     threshold = await index.valid_threshold()
     return RegistrationView(
@@ -547,6 +550,7 @@ async def register(body: RegisterRequest, request: Request, index: Index) -> Reg
         new_entry=outcome.new_entry,
         state=api_state(entry, threshold),
         permit=entry.permit,
+        kind=entry.kind,
         retrieved=outcome.retrieved,
         error=outcome.error,
         title=(entry.repository_metadata or {}).get("title"),

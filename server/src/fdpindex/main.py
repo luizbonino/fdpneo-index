@@ -191,6 +191,8 @@ def create_app(
             harvest_walk_max_nodes=config.harvest_walk_max_nodes,
             harvest_continue_seconds=config.harvest_continue_seconds,
             geoip=geoip,
+            public_url=config.public_url,
+            dcat_dump_max_bytes=config.dcat_dump_max_bytes,
         )
         verifier = (
             OidcVerifier(

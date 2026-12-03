@@ -94,6 +94,12 @@ The first release will contain:
   content hash and staleness. SPARQL has the latest harvest of each FDP in
   `urn:fdpindex:provenance`; FDP, harvest and resource pages show it. Walks
   from before are rebuilt from their events. Migration 0022.
+- **Plain DCAT sources** (TASKS 12.2, 12.3): a DCAT catalogue, a dump
+  file (gzip too), a catalogue paged with Hydra, or a single DCAT record
+  can be registered (`kind: dcat`); the index reads it through DCAT's own
+  relations, downward only, splits documents into their resources, and
+  harvests it like an FDP. Proposed by anyone, approved by an
+  administrator. `FDPINDEX_DCAT_DUMP_MAX_BYTES` (50 MB). Migration 0023.
 - **What a parent index reads** (TASKS 16.2, indexes of indexes): `GET /`
   answers RDF when asked (`format` or an RDF type in `Accept`; JSON stays
   the default): the index as an `fdp-o:FAIRDataPointIndex`, and its

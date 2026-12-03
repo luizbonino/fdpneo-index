@@ -33,12 +33,12 @@ task are listed in the last column.
 | 9 Expert and machine access | Field prefixes, raw predicates, extension facets, cursors, DCAT/OpenSearch output, bounding box, approximate counts | 9/9 | – | – | ✅ Done | – |
 | 10 Optional engines and extras | Semantic search, "did you mean", saved queries, SPARQL grammar | 4/4 | – | – | ✅ Done | – |
 | 11 Conformance and republication | Profile validation, conformance reports, DCAT-AP republication, EHDS profile, MCP | 8/8 | – | 0 | ✅ Done | – |
-| 12 Sources beyond FDPs | Plain DCAT sources and loose DCAT records; selection and display settings; CKAN and Molgenis on request | 1/9 | – | 8 | 🟨 Design done | 12.2 to 12.9 |
+| 12 Sources beyond FDPs | Plain DCAT sources and loose DCAT records; selection and display settings; CKAN and Molgenis on request | 3/9 | – | 6 | 🟨 In progress | 12.4 to 12.9 |
 | 13 Internationalisation | Every string translatable, locale switching, first translations, multilingual admin texts | 6/6 | – | – | ✅ Done | – |
 | 14 Documentation | Guides per audience (seekers, data holders, administrators, operators, integrators, agent builders), a docs site | 9/9 | – | – | ✅ Done | – |
 | 15 Statistics and provenance | A Statistics page with counts over time and maps; harvest provenance in PROV-O; metadata health and complete harvests | 14/14 | – | – | ✅ Done | – |
 | 16 Indexes of indexes | An index that indexes FDPs and other indexes; search everything or one index's FDPs | 2/8 | – | 6 | 🟨 In progress | 16.3 to 16.8 |
-| **Total** | | **144/158** | **–** | **14** | | |
+| **Total** | | **146/158** | **–** | **12** | | |
 
 ## Phase 0 — Foundations
 
@@ -215,8 +215,8 @@ fdpneo-server) ask for beyond Phases 1–10: the catalogue tier.
 Plain DCAT first: data portals, institutional catalogues and loose DCAT records, registered one by one, read through DCAT's own relations instead of an FDP's containers. Design: [`docs/design/sources.md`](docs/design/sources.md).
 
 - [x] 12.1 Design — *done: decisions of 2026-12-03 in [`docs/design/sources.md`](docs/design/sources.md) §2: documents (dumps, Hydra-paged endpoints, resources on their own URLs) and loose records, followed down DCAT's relations; registered one by one, proposed by anyone and approved by an administrator; selection a setting (everything, or the network profile's and the source's filters); display a setting (mixed, the default, or apart). The first draft's connector protocol and navigation SHACL were dropped: a second reader beside the FDP walk is enough*
-- [ ] 12.2 The kind of source: `index_entry.kind` (migration), registration of a DCAT source, the root and its states, liveness checks, `kind` in the API and `GET /`
-- [ ] 12.3 The DCAT reader: documents, gzip, Hydra paging, splitting by subject, skolem IRIs for blank-node resources, DCAT navigation, conditional requests per document, removals and stale resources, limits; harvests and provenance as for FDPs
+- [x] 12.2 The kind of source — *done: `index_entry.kind` (migration 0023), `kind` on `POST /index/register` and `POST /index/entries` (a visitor's DCAT source always pending, an administrator's accepted, one kind per URL), the root and its states (valid, "No DCAT resource found", unreachable), liveness checks of the registered document, `kind` on entries, DCAT sources in `GET /` as `dcat:catalog` or `dcat:resource`*
+- [x] 12.3 The DCAT reader — *done: `fdpindex.dcat` (documents, gzip, Hydra and `Link` paging, split by subject, skolem IRIs, downward DCAT navigation, `source_document` for conditional requests and reuse, merging of restated resources, limits; `FDPINDEX_DCAT_DUMP_MAX_BYTES`, 50 MB); harvests, removals, stale resources and provenance as for FDPs. Refined on live sources (design note §11): a catalogue that is only context is not the root; no `*/*` in Accept and Turtle alone after a web page; sites by host. Tried on the EU data portal, data.gov.ie and data.gouv.fr*
 - [ ] 12.4 Selection: the setting, the network profile's and the source's rules, what was left out
 - [ ] 12.5 Display: the setting, the Kind of source filter, badges, the directory group, Source in search, statistics and feed
 - [ ] 12.6 Checks: metadata health for DCAT sources, not-applicable FDP findings, the network profile's scope

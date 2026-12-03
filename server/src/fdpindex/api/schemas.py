@@ -60,6 +60,7 @@ class EntryView(_Api):
     last_retrieval_time: str | None = Field(serialization_alias="lastRetrievalTime")
     title: str | None = None
     expired_time: str | None = Field(default=None, serialization_alias="expiredTime")
+    kind: str = Field(default="fdp", description="fdp, or dcat: a DCAT source (TASKS 12.2)")
 
     @classmethod
     def of(cls, entry: IndexEntry, state: str) -> EntryView:
@@ -73,6 +74,7 @@ class EntryView(_Api):
             last_retrieval_time=instant(entry.last_retrieval_at),
             title=(entry.repository_metadata or {}).get("title"),
             expired_time=instant(entry.expired_at),
+            kind=entry.kind,
         )
 
 
@@ -318,6 +320,7 @@ class EntryDetailView(_Api):
     location: LocationView | None = Field(
         default=None, description="Where the FDP is, and which source says so (TASKS 15.4)"
     )
+    kind: str = Field(default="fdp", description="fdp, or dcat: a DCAT source (TASKS 12.2)")
 
 
 class LocationView(_Api):
@@ -415,7 +418,7 @@ class EntryUpdateRequest(BaseModel):
     options: EntryOptionsRequest | None = None
 
 
-class RegisterRequest(BaseModel):
+class _UrlRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     client_url: str = Field(alias="clientUrl")
@@ -426,7 +429,15 @@ class RegisterRequest(BaseModel):
         return _http_url(value)
 
 
-class CheckRequest(RegisterRequest):
+class RegisterRequest(_UrlRequest):
+    kind: Literal["fdp", "dcat"] = Field(
+        default="fdp",
+        description="fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT "
+        "record (TASKS 12.2), which always waits for an administrator's approval",
+    )
+
+
+class CheckRequest(_UrlRequest):
     """An FDP to check before registering it (TASKS 15.11)."""
 
 
@@ -438,6 +449,7 @@ class RegistrationView(_Api):
     new_entry: bool = Field(serialization_alias="newEntry")
     state: str
     permit: EntryPermit
+    kind: str = "fdp"
     retrieved: bool = Field(
         description="False when a retrieval ran shortly before; the state is that one's"
     )

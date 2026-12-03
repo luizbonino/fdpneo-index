@@ -132,6 +132,11 @@ class IndexEntry(Base):
     # The host that answered the last valid retrieval, after redirects, and its country.
     served_from: Mapped[str | None] = mapped_column(String(255), nullable=True)
     server_country: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    # --- sources beyond FDPs (TASKS 12.2) ---
+    # "fdp", or "dcat": a DCAT catalogue, dump or loose record, read by fdpindex.dcat.
+    kind: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="fdp", server_default="fdp"
+    )
 
     __table_args__ = (
         Index("ix_index_entry_state_permit", "state", "permit"),
@@ -224,6 +229,29 @@ class HarvestedNode(Base):
     __table_args__ = (
         UniqueConstraint("entry_uuid", "node_iri", name="uq_harvested_node_entry_iri"),
     )
+
+
+class SourceDocument(Base):
+    """A document of a DCAT source as the last read left it (TASKS 12.3): validators
+    and hash for conditional requests, and what it gave, so an unchanged document
+    reuses its resources without being parsed again."""
+
+    __tablename__ = "source_document"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    entry_uuid: Mapped[UUID] = mapped_column(
+        ForeignKey("index_entry.uuid", ondelete="CASCADE"), nullable=False
+    )
+    url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    etag: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    last_modified: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    resources: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    links: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    next_pages: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    fetched_at: Mapped[datetime] = mapped_column(AwareDateTime(), nullable=False, default=utcnow)
+
+    __table_args__ = (UniqueConstraint("entry_uuid", "url", name="uq_source_document_entry_url"),)
 
 
 class HarvestWalk(Base):

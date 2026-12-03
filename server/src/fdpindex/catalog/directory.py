@@ -13,6 +13,10 @@ JSON service information stays the default):
   (``dct:issued``) and when the index last read its root metadata
   (``fdp-o:fetchedAt``).
 
+DCAT sources (TASKS 12.2) are listed with ``dcat:catalog`` when they are a
+catalogue and ``dcat:resource`` otherwise, typed with their DCAT class, not as
+FDPs.
+
 A parent index reads this to learn what an index lists and in which state;
 the copies themselves come from the catalogue feed. The FDP's IRI is the
 subject of its root metadata, as in the feed, or its URL until the index has
@@ -35,6 +39,7 @@ if TYPE_CHECKING:
     from fdpindex.models import IndexEntry
 
 RDFS_SEE_ALSO = URIRef("http://www.w3.org/2000/01/rdf-schema#seeAlso")
+DCAT3_RESOURCE = URIRef("http://www.w3.org/ns/dcat#resource")  # DCAT 3; not in rdflib's DCAT
 
 INDEX_STATES = {
     "UNKNOWN": FDPO.IndexStateUnknown,
@@ -77,10 +82,16 @@ def directory_graph(
     for entry, state in entries:
         fdp = URIRef(fdp_iri(entry))
         record = URIRef(f"{root}#entry-{entry.uuid}")
-        graph.add((directory, DCAT.service, fdp))
         graph.add((directory, DCAT.record, record))
-        graph.add((fdp, RDF.type, FDPO.FAIRDataPoint))
-        graph.add((fdp, DCAT.endpointURL, URIRef(entry.client_url)))
+        if entry.kind == "dcat":
+            dcat_type = (entry.repository_metadata or {}).get("dcatType") or "Resource"
+            graph.add((directory, DCAT.catalog if dcat_type == "Catalog" else DCAT3_RESOURCE, fdp))
+            graph.add((fdp, RDF.type, DCAT[dcat_type]))
+            graph.add((record, DCT.source, URIRef(entry.client_url)))  # where it is read
+        else:
+            graph.add((directory, DCAT.service, fdp))
+            graph.add((fdp, RDF.type, FDPO.FAIRDataPoint))
+            graph.add((fdp, DCAT.endpointURL, URIRef(entry.client_url)))
         title = (entry.repository_metadata or {}).get("title")
         if title:
             graph.add((fdp, DCT.title, Literal(title)))

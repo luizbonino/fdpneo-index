@@ -66,6 +66,8 @@ class OutboundResponse:
     headers: dict[str, list[str]]
     body: str
     truncated: bool = False
+    # The body as received, with ``keep_raw`` (a gzipped dump, TASKS 12.3).
+    raw: bytes | None = None
     requested_url: str = ""
     request_headers: dict[str, list[str]] = field(default_factory=lambda: {})
     # The address that answered the last hop (after redirects), when the index connected
@@ -257,11 +259,15 @@ class OutboundClient:
         headers: Mapping[str, str] | None = None,
         content: str | None = None,
         allowed_hosts: Collection[str] | None = None,
+        max_bytes: int | None = None,
+        keep_raw: bool = False,
     ) -> OutboundResponse:
         """Send a request, following redirects; each hop is checked again.
 
         With ``allowed_hosts``, every hop's host must be one of them (label
         resolution: only allow-listed vocabulary hosts are dereferenced).
+        ``max_bytes`` raises or lowers the body limit for this request (a DCAT
+        dump, TASKS 12.3); ``keep_raw`` keeps the bytes as received too.
         """
         request_headers = {"User-Agent": self._user_agent, **(headers or {})}
         current, current_method, body = url, method, content
@@ -274,7 +280,13 @@ class OutboundClient:
             try:
                 async with asyncio.timeout(timeout_seconds):
                     response = await self._send(
-                        current_method, current, request_headers, body, pinned
+                        current_method,
+                        current,
+                        request_headers,
+                        body,
+                        pinned,
+                        max_bytes or self._max_bytes,
+                        keep_raw,
                     )
             except TimeoutError as err:
                 raise OutboundError("timeout", "Timeout") from err
@@ -300,6 +312,8 @@ class OutboundClient:
         headers: Mapping[str, str],
         content: str | None,
         pinned: str | None,
+        max_bytes: int,
+        keep_raw: bool,
     ) -> OutboundResponse:
         target = httpx.URL(url)
         host = target.raw_host.decode("ascii")
@@ -308,7 +322,7 @@ class OutboundClient:
         # private targets allowed) the host itself is the pin.
         token = _PINS.set({host: pinned or host})
         try:
-            return await self._receive(method, target, headers, content, url)
+            return await self._receive(method, target, headers, content, url, max_bytes, keep_raw)
         finally:
             _PINS.reset(token)
 
@@ -319,6 +333,8 @@ class OutboundClient:
         headers: Mapping[str, str],
         content: str | None,
         url: str,
+        max_bytes: int,
+        keep_raw: bool,
     ) -> OutboundResponse:
         async with self._http.stream(
             method, target, headers=dict(headers), content=content
@@ -328,8 +344,8 @@ class OutboundClient:
             truncated = False
             async for chunk in resp.aiter_bytes():
                 size += len(chunk)
-                if size > self._max_bytes:
-                    chunks.append(chunk[: len(chunk) - (size - self._max_bytes)])
+                if size > max_bytes:
+                    chunks.append(chunk[: len(chunk) - (size - max_bytes)])
                     truncated = True
                     break
                 chunks.append(chunk)
@@ -341,4 +357,5 @@ class OutboundClient:
                 headers=_headers(resp.headers),
                 body=raw.decode(encoding, errors="replace"),
                 truncated=truncated,
+                raw=raw if keep_raw else None,
             )

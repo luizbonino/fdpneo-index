@@ -766,7 +766,8 @@ export interface paths {
      * Register an FDP and check it now
      * @description Self-service registration (addition): a ping whose retrieval runs before the answer.
      *
-     *     The same deny list, rate limit and approval policy apply as to `POST /`.
+     *     The same deny list, rate limit and approval policy apply as to `POST /`. A DCAT
+     *     source (`kind: dcat`) always waits for an administrator's approval.
      *     The answer says whether the FDP's root metadata was found and valid, and
      *     whether the entry waits for approval.
      */
@@ -2001,6 +2002,13 @@ export interface components {
     EntryCreateRequest: {
       /** Clienturl */
       clientUrl: string;
+      /**
+       * Kind
+       * @description fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2), which always waits for an administrator's approval
+       * @default fdp
+       * @enum {string}
+       */
+      kind: "fdp" | "dcat";
       options?: components["schemas"]["EntryOptionsRequest"] | null;
       permit?: components["schemas"]["EntryPermit"] | null;
     };
@@ -2015,6 +2023,12 @@ export interface components {
       expiredTime?: string | null;
       harvest?: components["schemas"]["HarvestView"] | null;
       health?: components["schemas"]["HealthView"] | null;
+      /**
+       * Kind
+       * @description fdp, or dcat: a DCAT source (TASKS 12.2)
+       * @default fdp
+       */
+      kind: string;
       /** Lastretrievaltime */
       lastRetrievalTime: string | null;
       /** @description Where the FDP is, and which source says so (TASKS 15.4) */
@@ -2151,6 +2165,12 @@ export interface components {
       clientUrl: string;
       /** Expiredtime */
       expiredTime?: string | null;
+      /**
+       * Kind
+       * @description fdp, or dcat: a DCAT source (TASKS 12.2)
+       * @default fdp
+       */
+      kind: string;
       /** Lastretrievaltime */
       lastRetrievalTime: string | null;
       /** Modificationtime */
@@ -3629,6 +3649,13 @@ export interface components {
     RegisterRequest: {
       /** Clienturl */
       clientUrl: string;
+      /**
+       * Kind
+       * @description fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2), which always waits for an administrator's approval
+       * @default fdp
+       * @enum {string}
+       */
+      kind: "fdp" | "dcat";
     };
     /**
      * RegistrationView
@@ -3639,6 +3666,11 @@ export interface components {
       clientUrl: string;
       /** Error */
       error: string | null;
+      /**
+       * Kind
+       * @default fdp
+       */
+      kind: string;
       /** Newentry */
       newEntry: boolean;
       permit: components["schemas"]["EntryPermit"];

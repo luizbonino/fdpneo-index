@@ -1389,6 +1389,16 @@
             "title": "Clienturl",
             "type": "string"
           },
+          "kind": {
+            "default": "fdp",
+            "description": "fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2), which always waits for an administrator's approval",
+            "enum": [
+              "fdp",
+              "dcat"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "options": {
             "anyOf": [
               {
@@ -1469,6 +1479,12 @@
                 "type": "null"
               }
             ]
+          },
+          "kind": {
+            "default": "fdp",
+            "description": "fdp, or dcat: a DCAT source (TASKS 12.2)",
+            "title": "Kind",
+            "type": "string"
           },
           "lastRetrievalTime": {
             "anyOf": [
@@ -1840,6 +1856,12 @@
               }
             ],
             "title": "Expiredtime"
+          },
+          "kind": {
+            "default": "fdp",
+            "description": "fdp, or dcat: a DCAT source (TASKS 12.2)",
+            "title": "Kind",
+            "type": "string"
           },
           "lastRetrievalTime": {
             "anyOf": [
@@ -5046,6 +5068,16 @@
           "clientUrl": {
             "title": "Clienturl",
             "type": "string"
+          },
+          "kind": {
+            "default": "fdp",
+            "description": "fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2), which always waits for an administrator's approval",
+            "enum": [
+              "fdp",
+              "dcat"
+            ],
+            "title": "Kind",
+            "type": "string"
           }
         },
         "required": [
@@ -5071,6 +5103,11 @@
               }
             ],
             "title": "Error"
+          },
+          "kind": {
+            "default": "fdp",
+            "title": "Kind",
+            "type": "string"
           },
           "newEntry": {
             "title": "Newentry",
@@ -8386,7 +8423,7 @@
     },
     "/index/register": {
       "post": {
-        "description": "Self-service registration (addition): a ping whose retrieval runs before the answer.\n\nThe same deny list, rate limit and approval policy apply as to `POST /`.\nThe answer says whether the FDP's root metadata was found and valid, and\nwhether the entry waits for approval.",
+        "description": "Self-service registration (addition): a ping whose retrieval runs before the answer.\n\nThe same deny list, rate limit and approval policy apply as to `POST /`. A DCAT\nsource (`kind: dcat`) always waits for an administrator's approval.\nThe answer says whether the FDP's root metadata was found and valid, and\nwhether the entry waits for approval.",
         "operationId": "register_index_register_post",
         "requestBody": {
           "content": {

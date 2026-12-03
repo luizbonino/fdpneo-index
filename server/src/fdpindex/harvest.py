@@ -89,6 +89,20 @@ class KnownNode:
 
 
 @dataclass
+class DocumentState:
+    """A document of a DCAT source as one read left it (TASKS 12.3): its validators,
+    its hash, the resources it described, the links it left to fetch, its next pages."""
+
+    url: str
+    etag: str | None
+    last_modified: str | None
+    content_hash: str
+    resources: list[str]
+    links: list[str]
+    next: list[str]
+
+
+@dataclass
 class HarvestResult:
     nodes: list[HarvestedGraph] = field(default_factory=lambda: [])
     failed: dict[str, str] = field(default_factory=lambda: {})
@@ -106,6 +120,8 @@ class HarvestResult:
     # The FDP asked the index to wait (429, or 503 with Retry-After): seconds, or
     # 0 when it gave no time.
     retry_after: float | None = None
+    # DCAT sources only (TASKS 12.3): the documents read, which the caller keeps.
+    documents: list[DocumentState] = field(default_factory=lambda: [])
 
     @property
     def finished(self) -> bool:

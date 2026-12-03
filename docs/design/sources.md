@@ -1,7 +1,7 @@
 # Sources beyond FDPs — design
 
-- Status: **decided for DCAT sources** (2026-12-03); CKAN and Molgenis
-  (§9) still proposed. Phase 12 in `TASKS.md`.
+- Status: **decided for DCAT sources** (2026-12-03); 12.2 and 12.3 built
+  (§11). CKAN and Molgenis (§9) still proposed. Phase 12 in `TASKS.md`.
 - First draft: 2026-11-19, after FDPneo `docs/architecture/discovery.md`
   §1 and §2.
 - Context: PostgreSQL with `harvested_node` as the store, one graph per
@@ -150,9 +150,12 @@ it came from.
 ### 5.4 Limits
 
 The walk's limits apply per source as per FDP (pages per run, pages per walk,
-100 000 by default, per-source overrides). A document larger than the
-outbound limit fails, except a dump, whose limit is 200 MB per source by
-default and can be raised by an administrator.
+100 000 by default, per-source overrides); for a DCAT source they count
+resources, not documents, and a document is read whole. A document larger
+than the outbound limit fails, except the registered one (a dump), whose
+limit is `FDPINDEX_DCAT_DUMP_MAX_BYTES`, 50 MB by default, downloaded and
+once gunzipped. (The first draft said 200 MB; parsing that much RDF takes
+gigabytes of memory.)
 
 ## 6. Selection (decision 3)
 
@@ -239,3 +242,40 @@ Setting **Sources: how to show them**: `mixed` (the default) or `apart`.
   settings, seven languages.
 - 12.8 Documentation: administering, data holders, API.
 - 12.9 CKAN without `ckanext-dcat`, Molgenis: only on request.
+
+## 11. As built
+
+**12.2 and 12.3 (2026-12-03).**
+
+- `index_entry.kind` (`fdp`, `dcat`) and `source_document` (migration
+  0023). `POST /index/register` and `POST /index/entries` take `kind`; a
+  visitor's DCAT source is pending whatever the approval policy, and
+  verified approval does not apply to it; an administrator's is accepted.
+  A URL has one kind: registering it as the other is refused (400).
+- `fdpindex.dcat`: the reader of §4 and §5. The harvest service runs it for
+  DCAT sources, with walks, runs, budgets, removals, stale resources and
+  provenance as for FDPs. Liveness checks read the registered document and
+  its root.
+- **The root, refined** after reading the EU data portal: piveau serves a
+  dataset at an API URL that is not its IRI, and its document names the
+  dataset's catalogue with all the catalogue's other datasets as bare
+  links. A top catalogue that lists more resources than the document
+  describes is therefore context: the roots are what the document describes
+  below it, so a loose record stays loose. A document with a next page is a
+  listing, and its catalogue is the root.
+- **Accept**: no `*/*` (a portal that negotiates then answers its web page);
+  a web page answered to the weighted list is asked for again with
+  `Accept: text/turtle` alone, which the EU portal needs to give RDF for a
+  dataset IRI; a web page in the end fails as "the URL answered a web page,
+  not RDF".
+- **Sites by host**, not by origin: the EU portal's IRIs are `http` and its
+  API `https`.
+- Tried on live sources: a loose EU-portal dataset ("Rare Disease Network")
+  with its four distributions and without its catalogue; a dataset IRI
+  dereferenced through the portal; data.gov.ie's `catalog.ttl` (one
+  document, 1 103 resources, about a second); data.gouv.fr's, paged with
+  Hydra (799 resources per page of 100 datasets). piveau lists a
+  catalogue's datasets as JSON, not DCAT: its catalogues cannot be walked,
+  its datasets can be registered as loose records.
+- Metadata health is not computed for DCAT sources until 12.6; the
+  directory and search show them like FDPs until 12.5 and 12.7.

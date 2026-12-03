@@ -49,6 +49,7 @@ Every request the index makes goes through one guarded client (ADR-0002).
 | `FDPINDEX_HARVEST_MAX_BYTES` | 50 MiB | Most N-Triples kept per run |
 | `FDPINDEX_HARVEST_MAX_SECONDS` | `900` | Longest run |
 | `FDPINDEX_HARVEST_WALK_MAX_NODES` | `100000` | Most pages one harvest reads over all its runs |
+| `FDPINDEX_DCAT_DUMP_MAX_BYTES` | `52428800` | Largest file a DCAT source may be registered with (a dump; also once gunzipped) |
 | `FDPINDEX_HARVEST_CONTINUE_SECONDS` | `600` | Wait before a harvest's next run (longer when the FDP sends `Retry-After`) |
 | `FDPINDEX_HARVEST_NODE_TIMEOUT_SECONDS` | `20` | Time budget per harvested node (the root uses the retrieval timeout setting) |
 

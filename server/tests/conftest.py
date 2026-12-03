@@ -74,6 +74,8 @@ class FakeNetwork:
     """Every outbound request of the index lands here."""
 
     pages: dict[str, tuple[int, str, str]] = field(default_factory=lambda: {})
+    # Bodies served as bytes (a gzipped dump), by URL; ``pages`` holds the rest.
+    binary: dict[str, bytes] = field(default_factory=lambda: {})
     failing: set[str] = field(default_factory=lambda: set())
     etags: dict[str, str] = field(default_factory=lambda: {})
     # Extra response headers per URL, such as Retry-After.
@@ -82,8 +84,11 @@ class FakeNetwork:
     webhook_calls: list[httpx.Request] = field(default_factory=lambda: [])
 
     def serve(
-        self, url: str, body: str, *, status: int = 200, content_type: str = "text/turtle"
+        self, url: str, body: str | bytes, *, status: int = 200, content_type: str = "text/turtle"
     ) -> None:
+        if isinstance(body, bytes):
+            self.binary[url] = body
+            body = ""
         self.pages[url] = (status, content_type, body)
 
     def standard_fdp(self) -> None:
@@ -111,6 +116,8 @@ class FakeNetwork:
             if request.headers.get("If-None-Match") == etag:
                 return httpx.Response(304, headers={"ETag": etag})
             headers["ETag"] = etag
+        if url in self.binary:
+            return httpx.Response(status, content=self.binary[url], headers=headers)
         return httpx.Response(status, text=body, headers=headers)
 
 

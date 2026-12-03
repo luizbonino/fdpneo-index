@@ -145,12 +145,17 @@ def extract_repository_metadata(graph: Graph, client_url: str) -> RepositoryMeta
     repository = find_repository(graph, client_url)
     if repository is None:
         return None
-    result = RepositoryMetadata(repository_uri=str(repository))
+    return subject_metadata(graph, repository)
+
+
+def subject_metadata(graph: Graph, subject: URIRef) -> RepositoryMetadata:
+    """What an entry shows of its root: title, description, version, publisher, country."""
+    result = RepositoryMetadata(repository_uri=str(subject))
     for predicate, name in METADATA_FIELDS.items():
-        values = list(graph.objects(repository, predicate))
+        values = list(graph.objects(subject, predicate))
         if values:
             result.metadata[name] = str(_preferred(values))
-    publisher = next(iter(graph.objects(repository, DCTERMS.publisher)), None)
+    publisher = next(iter(graph.objects(subject, DCTERMS.publisher)), None)
     if publisher is not None:
         names = list(graph.objects(publisher, FOAF.name))
         if names:

@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     # The bounds above are per run; a walk continues over runs (TASKS 15.7) up to this
     # many pages, and its next run starts this long after the last one.
     harvest_walk_max_nodes: int = Field(default=100_000, gt=0)
+    # The largest registered document of a DCAT source, a dump (TASKS 12.3): bytes as
+    # downloaded and once gunzipped.
+    dcat_dump_max_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
     harvest_continue_seconds: float = Field(default=600, ge=0)
     user_agent: str = "fdpneo-index (+https://github.com/luizbonino/fdpneo-index)"
 

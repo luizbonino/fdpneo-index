@@ -127,6 +127,24 @@ and over OAI-PMH, for harvesters that speak it:
 GET /index/oai?verb=ListRecords&metadataPrefix=dcat_ap
 ```
 
+## Registering a DCAT source
+
+`POST /index/register` (anyone) and `POST /index/entries` (administrators)
+take `kind`: `fdp` (the default) or `dcat`, for a DCAT catalogue, a dump
+file (optionally gzipped) or a single DCAT record:
+
+```http
+POST /index/register
+Content-Type: application/json
+
+{"clientUrl": "https://portal.example.org/catalog.ttl", "kind": "dcat"}
+```
+
+The index reads the document at once and says what it found (`state`,
+`title`). A DCAT source proposed by a visitor waits for an administrator,
+whatever the approval policy. Entries carry `kind` in `/index/entries` and
+on each entry.
+
 ## The index itself
 
 `GET /` answers JSON by default: the index's name, version, and the

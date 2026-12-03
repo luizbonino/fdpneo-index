@@ -33,10 +33,20 @@ from sqlalchemy.exc import IntegrityError
 
 from fdpindex import exchange, geo
 from fdpindex.db import utcnow
+from fdpindex.dcat import (
+    DUMP_ACCEPT,
+    DocumentError,
+    KnownDocument,
+    document_text,
+    genid_base,
+    read_dcat,
+    request_rdf,
+    root_metadata,
+)
 from fdpindex.durations import format_duration
-from fdpindex.errors import NotFound, PingDenied, RateLimited
+from fdpindex.errors import BadRequest, NotFound, PingDenied, RateLimited
 from fdpindex.findings import Page, WalkSummary, analyse, page_key, read_page
-from fdpindex.harvest import KnownNode, harvest
+from fdpindex.harvest import HarvestResult, KnownNode, harvest
 from fdpindex.models import (
     BenchmarkPlan,
     BenchmarkResult,
@@ -50,6 +60,7 @@ from fdpindex.models import (
     HarvestWalk,
     IndexEntry,
     MetadataHealth,
+    SourceDocument,
 )
 from fdpindex.outbound import OutboundError
 from fdpindex.rdf import ACCEPT, RdfParseError, extract_repository_metadata, parse_rdf
@@ -277,8 +288,12 @@ class IndexService:
         harvest_walk_max_nodes: int = 100_000,
         harvest_continue_seconds: float = 600.0,
         geoip: GeoIp | None = None,
+        public_url: str | None = None,
+        dcat_dump_max_bytes: int = 50 * 1024 * 1024,
     ) -> None:
         self._session_factory = session_factory
+        self._public_url = public_url
+        self._dcat_dump_max_bytes = dcat_dump_max_bytes
         self._geoip = geoip
         self._settings = settings
         self._outbound = outbound
@@ -322,7 +337,9 @@ class IndexService:
         path: str,
         headers: dict[str, list[str]],
         body: str | None,
+        kind: str | None = None,
     ) -> PingOutcome:
+        """A ping, or a visitor's registration: ``kind`` is set only by the latter."""
         settings = await self._settings.get()
         if settings.denies(client_url):
             log.info("ping_denied", client_url=client_url)
@@ -355,7 +372,9 @@ class IndexService:
         )
         for attempt in (1, 2):
             try:
-                return await self._record_ping(client_url, remote_addr, ping_exchange, settings)
+                return await self._record_ping(
+                    client_url, remote_addr, ping_exchange, settings, kind
+                )
             except IntegrityError:
                 # Two first pings for one URL at the same time: the loser updates instead.
                 if attempt == 2:
@@ -368,10 +387,11 @@ class IndexService:
         remote_addr: str | None,
         ping_exchange: dict[str, Any],
         settings: IndexSettings,
+        kind: str | None = None,
     ) -> PingOutcome:
         now = utcnow()
         async with self._session_factory() as session, session.begin():
-            entry, new_entry = await self._store_entry(session, client_url, settings)
+            entry, new_entry = await self._store_entry(session, client_url, settings, kind)
             ping_exchange["state"] = "Retrieved"
             ping_exchange["response"]["code"] = 201
             event = Event(
@@ -389,18 +409,37 @@ class IndexService:
         return PingOutcome(event_id=event.uuid, entry_id=entry.uuid, new_entry=new_entry)
 
     async def _store_entry(
-        self, session: AsyncSession, client_url: str, settings: IndexSettings
+        self,
+        session: AsyncSession,
+        client_url: str,
+        settings: IndexSettings,
+        kind: str | None = None,
     ) -> tuple[IndexEntry, bool]:
+        """The entry of ``client_url``, created when missing.
+
+        ``kind`` is what a registration asks for (a ping asks for nothing; a new
+        entry is then an FDP). A DCAT source always waits for an administrator
+        (design note sources, decision 5), whatever the approval policy.
+        """
         now = utcnow()
         entry = await _known_entry(session, client_url)
         if entry is not None:
+            if kind is not None and entry.kind != kind:
+                raise BadRequest(
+                    f"{client_url} is already registered as "
+                    + ("a DCAT source" if entry.kind == "dcat" else "an FDP")
+                )
             entry.updated_at = now
             return entry, False
+        kind = kind or "fdp"
         entry = IndexEntry(
             uuid=uuid4(),
             client_url=client_url,
+            kind=kind,
             state=EntryState.UNKNOWN,
-            permit=EntryPermit.ACCEPTED if settings.auto_permit else EntryPermit.PENDING,
+            permit=EntryPermit.ACCEPTED
+            if settings.auto_permit and kind == "fdp"
+            else EntryPermit.PENDING,
             created_at=now,
             updated_at=now,
             repository_metadata={},
@@ -417,7 +456,12 @@ class IndexService:
     # --- admin triggers -------------------------------------------------------
 
     async def admin_trigger(
-        self, client_url: str | None, *, actor: str, remote_addr: str | None
+        self,
+        client_url: str | None,
+        *,
+        actor: str,
+        remote_addr: str | None,
+        kind: str | None = None,
     ) -> UUID:
         """Record an ``AdminTrigger``; with a URL, the entry is created when missing (as in the reference)."""
         settings = await self._settings.get()
@@ -425,7 +469,9 @@ class IndexService:
         async with self._session_factory() as session, session.begin():
             entry_id: UUID | None = None
             if client_url is not None:
-                entry, _ = await self._store_entry(session, client_url, settings)
+                entry, new_entry = await self._store_entry(session, client_url, settings, kind)
+                if new_entry and kind == "dcat":
+                    entry.permit = EntryPermit.ACCEPTED  # an administrator registered it
                 entry_id = entry.uuid
             event = Event(
                 uuid=uuid4(),
@@ -492,6 +538,7 @@ class IndexService:
                 await session.commit()
                 return
             client_url = entry.client_url
+            kind = entry.kind
             last = entry.last_retrieval_at
             scheduled = event.type is EventType.HEALTH_CHECK
             # Conditional requests only make sense for a check of something already valid.
@@ -512,7 +559,7 @@ class IndexService:
             if event is not None:
                 event.executed_at = utcnow()
         result = await self.retrieve(
-            client_url, settings, etag=validators[0], last_modified=validators[1]
+            client_url, settings, etag=validators[0], last_modified=validators[1], kind=kind
         )
         await self._finish_retrieval(retrieval_id, result, error=result.error, settings=settings)
 
@@ -523,7 +570,11 @@ class IndexService:
         *,
         etag: str | None = None,
         last_modified: str | None = None,
+        kind: str = "fdp",
     ) -> Retrieval:
+        """Read an entry's root: an FDP's root metadata, or a DCAT source's registered
+        resource (TASKS 12.2; a dump is read whole, up to its own limit)."""
+        dcat = kind == "dcat"
         headers = {"Accept": ACCEPT}
         if etag:
             headers["If-None-Match"] = etag
@@ -532,12 +583,21 @@ class IndexService:
         response: OutboundResponse | None = None
         error: OutboundError | None = None
         try:
-            response = await self._outbound.request(
-                "GET",
-                client_url,
-                timeout_seconds=settings.retrieval.timeout.total_seconds(),
-                headers=headers,
-            )
+            if dcat:
+                response = await request_rdf(
+                    self._outbound,
+                    client_url,
+                    timeout_seconds=settings.retrieval.timeout.total_seconds(),
+                    headers={**headers, "Accept": DUMP_ACCEPT},
+                    max_bytes=self._dcat_dump_max_bytes,
+                )
+            else:
+                response = await self._outbound.request(
+                    "GET",
+                    client_url,
+                    timeout_seconds=settings.retrieval.timeout.total_seconds(),
+                    headers=headers,
+                )
         except OutboundError as err:
             error = err
         recorded = exchange.outgoing(
@@ -569,15 +629,24 @@ class IndexService:
             return Retrieval(EntryState.INVALID, f"HTTP {response.status}", None, recorded)
         if response.truncated:
             return Retrieval(EntryState.INVALID, "Response too large", None, recorded)
+        body, media = response.body, response.content_type
+        if dcat:
+            try:
+                body, media = document_text(response, client_url, self._dcat_dump_max_bytes)
+            except DocumentError as err:
+                return Retrieval(EntryState.INVALID, str(err), None, recorded)
         try:
-            graph = await asyncio.to_thread(
-                parse_rdf, response.body, response.content_type, client_url
-            )
+            graph = await asyncio.to_thread(parse_rdf, body, media, client_url)
         except RdfParseError:
             return Retrieval(EntryState.INVALID, "Cannot parse metadata", None, recorded)
-        repository = extract_repository_metadata(graph, client_url)
+        repository = (
+            root_metadata(graph, client_url)
+            if dcat
+            else extract_repository_metadata(graph, client_url)
+        )
         if repository is None:
-            return Retrieval(EntryState.INVALID, "Repository not found in metadata", None, recorded)
+            reason = "No DCAT resource found" if dcat else "Repository not found in metadata"
+            return Retrieval(EntryState.INVALID, reason, None, recorded)
         metadata = {
             "metadataVersion": repository.metadata_version,
             "repositoryUri": repository.repository_uri,
@@ -588,7 +657,7 @@ class IndexService:
             None,
             metadata,
             recorded,
-            content_hash=hashlib.sha256(response.body.encode("utf-8")).hexdigest(),
+            content_hash=hashlib.sha256(body.encode("utf-8")).hexdigest(),
             etag=(response.headers.get("etag") or [None])[0],
             last_modified=(response.headers.get("last-modified") or [None])[0],
             served_from=served_from,
@@ -635,6 +704,7 @@ class IndexService:
                     entry.permit is EntryPermit.PENDING
                     and entry.state is EntryState.VALID
                     and settings.verified_permit
+                    and entry.kind == "fdp"  # a DCAT source waits for an administrator
                 ):
                     # Verified approval (TASKS 4.8): the FDP answered with valid metadata.
                     entry.permit = EntryPermit.ACCEPTED
@@ -885,6 +955,7 @@ class IndexService:
         permit: EntryPermit | None = None,
         harvest_enabled: bool | None = None,
         harvest_interval: timedelta | None = None,
+        kind: str = "fdp",
     ) -> Registration:
         """Register an FDP and retrieve its root metadata now; return the outcome.
 
@@ -903,12 +974,15 @@ class IndexService:
                 path="/index/register",
                 headers={},
                 body=None,
+                kind=kind,
             )
             trigger_id, entry_id, new_entry = outcome.event_id, outcome.entry_id, outcome.new_entry
         else:
             async with self._session_factory() as session:
                 existing = await _known_entry(session, client_url)
-            trigger_id = await self.admin_trigger(client_url, actor=actor, remote_addr=remote_addr)
+            trigger_id = await self.admin_trigger(
+                client_url, actor=actor, remote_addr=remote_addr, kind=kind
+            )
             new_entry = existing is None
             entry_id = (await self.get_event(trigger_id)).related_to
             assert entry_id is not None
@@ -1008,6 +1082,7 @@ class IndexService:
             entry = await session.get(IndexEntry, entry_id)
             accepted = entry is not None and entry.permit is EntryPermit.ACCEPTED
             client_url = entry.client_url if entry is not None else ""
+            dcat = entry is not None and entry.kind == "dcat"
             run_pages = (entry.harvest_run_pages if entry else None) or self._harvest_max_nodes
             walk_pages = (
                 entry.harvest_walk_pages if entry else None
@@ -1032,24 +1107,57 @@ class IndexService:
                 if walk is not None and node.harvested_at >= walk_started:
                     read_in_walk.add(iri)
             seen = {*read_in_walk, *(walk.failed if walk is not None else {})}
+            documents: dict[str, KnownDocument] = {}
+            if dcat:
+                for doc in await session.scalars(
+                    select(SourceDocument).where(SourceDocument.entry_uuid == entry_id)
+                ):
+                    documents[doc.url] = KnownDocument(
+                        etag=doc.etag,
+                        last_modified=doc.last_modified,
+                        content_hash=doc.content_hash,
+                        resources=tuple(doc.resources),
+                        links=tuple(doc.links),
+                        next=tuple(doc.next_pages),
+                    )
+                    if walk is not None and doc.fetched_at >= walk_started:
+                        seen.add(doc.url)
         if not accepted:
             await self._finish_harvest(harvest_ids, {"outcome": "skipped"})
             return
         settings = await self._settings.get()
-        result = await harvest(
-            self._outbound,
-            client_url,
-            timeout_seconds=min(
-                settings.retrieval.timeout.total_seconds(), self._harvest_node_timeout
-            ),
-            max_nodes=max(1, min(run_pages, walk_pages - already)),
-            max_bytes=self._harvest_max_bytes,
-            max_seconds=self._harvest_max_seconds,
-            known=known,
-            queue=queue,
-            seen=seen,
-            origins=origins,
-        )
+        timeout = min(settings.retrieval.timeout.total_seconds(), self._harvest_node_timeout)
+        result: HarvestResult
+        if dcat:
+            result = await read_dcat(
+                self._outbound,
+                client_url,
+                genid=genid_base(self._public_url, entry_id),
+                timeout_seconds=timeout,
+                max_nodes=max(1, min(run_pages, walk_pages - already)),
+                max_bytes=self._harvest_max_bytes,
+                max_seconds=self._harvest_max_seconds,
+                dump_max_bytes=self._dcat_dump_max_bytes,
+                known=known,
+                documents=documents,
+                queue=queue,
+                seen=seen,
+                read_in_walk=read_in_walk,
+                origins=origins,
+            )
+        else:
+            result = await harvest(
+                self._outbound,
+                client_url,
+                timeout_seconds=timeout,
+                max_nodes=max(1, min(run_pages, walk_pages - already)),
+                max_bytes=self._harvest_max_bytes,
+                max_seconds=self._harvest_max_seconds,
+                known=known,
+                queue=queue,
+                seen=seen,
+                origins=origins,
+            )
         now = utcnow()
         added: set[str] = set()
         changed: set[str] = set()
@@ -1098,6 +1206,7 @@ class IndexService:
                     row.ntriples = node.ntriples
                     row.content_hash = node.content_hash
             read_in_walk |= set(fresh)
+            await _keep_documents(session, entry_id, result, now)
             # The FDP says these do not exist (404, 410): remove them whatever else happened.
             gone = result.gone & set(existing)
             if gone:
@@ -1156,6 +1265,13 @@ class IndexService:
                     # The walk reached everything below the pages it read: what it
                     # did not find is no longer listed.
                     removed |= missing
+                    if dcat:  # documents the walk no longer reached
+                        await session.execute(
+                            delete(SourceDocument).where(
+                                SourceDocument.entry_uuid == entry_id,
+                                SourceDocument.fetched_at < walk_started,
+                            )
+                        )
                     if missing:
                         await session.execute(
                             delete(HarvestedNode).where(
@@ -1326,6 +1442,10 @@ class IndexService:
                 delete(BenchmarkResult).where(BenchmarkResult.entry_uuid == entry_id)
             )
             await session.execute(delete(BenchmarkPlan).where(BenchmarkPlan.entry_uuid == entry_id))
+            # A DCAT source's documents (TASKS 12.3): read again from scratch.
+            await session.execute(
+                delete(SourceDocument).where(SourceDocument.entry_uuid == entry_id)
+            )
         self._notify(IndexChange("removed", entry_id))
 
     async def harvested_ntriples(self, entry_id: UUID) -> str:
@@ -1393,7 +1513,10 @@ class IndexService:
             )
             for entry_id in await session.scalars(
                 select(IndexEntry.uuid).where(
-                    IndexEntry.permit == EntryPermit.ACCEPTED, has_pages, ~has_health
+                    IndexEntry.permit == EntryPermit.ACCEPTED,
+                    IndexEntry.kind == "fdp",  # DCAT sources: TASKS 12.6
+                    has_pages,
+                    ~has_health,
                 )
             ):
                 session.add(MetadataHealth(entry_uuid=entry_id, walk={}))
@@ -1410,6 +1533,9 @@ class IndexService:
                         MetadataHealth.computed_at < MetadataHealth.walk_finished_at,
                     ),
                     ~walking,
+                    MetadataHealth.entry_uuid.in_(
+                        select(IndexEntry.uuid).where(IndexEntry.kind == "fdp")
+                    ),
                 )
                 .order_by(MetadataHealth.walk_finished_at.desc().nulls_last())
                 .limit(batch + len(self._health_running))
@@ -2012,3 +2138,33 @@ def _order_by(sort: list[str]) -> list[Any]:
         order.append(IndexEntry.created_at.desc())
     order.append(IndexEntry.uuid)  # stable pages when the sort key ties
     return order
+
+
+async def _keep_documents(
+    session: AsyncSession, entry_id: UUID, result: HarvestResult, now: datetime
+) -> None:
+    """Store what a DCAT source's documents gave (TASKS 12.3), for the next read."""
+    if not result.documents:
+        return
+    urls = [d.url for d in result.documents]
+    rows = {
+        row.url: row
+        for row in await session.scalars(
+            select(SourceDocument).where(
+                SourceDocument.entry_uuid == entry_id, SourceDocument.url.in_(urls)
+            )
+        )
+    }
+    for doc in result.documents:
+        row = rows.get(doc.url)
+        if row is None:
+            row = SourceDocument(entry_uuid=entry_id, url=doc.url)
+            session.add(row)
+            rows[doc.url] = row
+        row.etag = doc.etag
+        row.last_modified = doc.last_modified
+        row.content_hash = doc.content_hash
+        row.resources = doc.resources
+        row.links = doc.links
+        row.next_pages = doc.next
+        row.fetched_at = now

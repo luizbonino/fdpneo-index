@@ -11,7 +11,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Service Info */
+    /**
+     * Service Info
+     * @description The service information as JSON (the default), or, with format or an RDF type in Accept, the index described in RDF: an fdp-o:FAIRDataPointIndex with its directory, a dcat:Catalog listing every FDP it shows with its state (fdp-o:indexState), and its catalogue feed. A parent index reads this.
+     */
     get: operations["service_info__get"];
     put?: never;
     /**
@@ -162,7 +165,7 @@ export interface paths {
     };
     /**
      * The catalogue feed
-     * @description Harvested catalogues, datasets, series and services as a DCAT-AP catalogue: one dcat:CatalogRecord per resource (foaf:primaryTopic the resource, dct:source its FDP document, dct:conformsTo the profiles it meets) with the resource's triples as harvested. Paged with Hydra: follow hydra:next.
+     * @description Harvested catalogues, datasets, series and services as a DCAT-AP catalogue: one dcat:CatalogRecord per resource (foaf:primaryTopic the resource, dct:source its FDP document, dct:conformsTo the profiles it meets) with the resource's triples as harvested, FDP roots included. Paged with Hydra: follow hydra:next. With since, only records that changed from that moment on.
      */
     get: operations["catalog_index_catalog_get"];
     put?: never;
@@ -4106,8 +4109,13 @@ export type $defs = Record<string, never>;
 export interface operations {
   service_info__get: {
     parameters: {
-      query?: never;
-      header?: never;
+      query?: {
+        /** @description ttl, rdf, jsonld or nt */
+        format?: string | null;
+      };
+      header?: {
+        accept?: string;
+      };
       path?: never;
       cookie?: never;
     };
@@ -4120,6 +4128,19 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ServiceInfo"];
+          "application/ld+json": unknown;
+          "application/n-triples": unknown;
+          "application/rdf+xml": unknown;
+          "text/turtle": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
@@ -4362,6 +4383,8 @@ export interface operations {
         /** @description Position from hydra:next */
         after?: number | null;
         size?: number;
+        /** @description Only records that changed from this moment on (ISO 8601) */
+        since?: string | null;
         /** @description ttl, rdf, jsonld or nt */
         format?: string | null;
       };

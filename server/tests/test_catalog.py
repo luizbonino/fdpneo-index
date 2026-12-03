@@ -48,10 +48,11 @@ def test_the_feed_republishes_records_with_links_back(api: SearchApi) -> None:
     graph = turtle(api, "/index/catalog")
     catalog = URIRef(CATALOG)
     assert (catalog, RDF.type, DCAT.Catalog) in graph
-    assert str(graph.value(catalog, HYDRA.totalItems)) == "4"  # a catalogue, three datasets
+    # The FDP's root, a catalogue, three datasets.
+    assert str(graph.value(catalog, HYDRA.totalItems)) == "5"
     records = set(graph.objects(catalog, DCAT.record))
     topics = {graph.value(r, FOAF.primaryTopic) for r in records}
-    assert topics == {
+    assert topics - {URIRef(FDP), URIRef(f"{FDP}/")} == {
         URIRef(f"{FDP}/catalog/c1"),
         URIRef(f"{FDP}/dataset/good"),
         URIRef(f"{FDP}/dataset/bad"),
@@ -72,6 +73,9 @@ def test_the_feed_republishes_records_with_links_back(api: SearchApi) -> None:
     ) in graph
     assert (catalog, DCAT.dataset, URIRef(f"{FDP}/dataset/good")) in graph
     assert (catalog, DCAT.catalog, URIRef(f"{FDP}/catalog/c1")) in graph
+    # The FDP itself is a data service of the feed (TASKS 16.2).
+    [fdp] = [t for t in topics if str(t).rstrip("/") == FDP]
+    assert (catalog, DCAT.service, fdp) in graph
 
 
 def test_pages_follow_hydra_next(api: SearchApi) -> None:
@@ -93,7 +97,7 @@ def test_pages_follow_hydra_next(api: SearchApi) -> None:
         assert response.headers["link"] == f'<{following}>; rel="next"'
         url, params = str(following).removeprefix("http://testserver"), {}
     assert pages == 2
-    assert len(seen) == 4
+    assert len(seen) == 5
 
 
 def test_formats_and_one_record(api: SearchApi) -> None:
@@ -121,7 +125,8 @@ def test_a_strict_feed_keeps_conforming_records(api: SearchApi) -> None:
     topics = {
         graph.value(r, FOAF.primaryTopic) for r in graph.objects(URIRef(CATALOG), DCAT.record)
     }
-    assert topics == {URIRef(f"{FDP}/catalog/c1"), URIRef(f"{FDP}/dataset/good")}
+    # The FDP's root meets DCAT-AP too: nothing in it breaks a shape.
+    assert topics - {URIRef(FDP)} == {URIRef(f"{FDP}/catalog/c1"), URIRef(f"{FDP}/dataset/good")}
 
 
 def test_the_feed_itself_meets_dcat_ap(api: SearchApi) -> None:
@@ -171,11 +176,11 @@ def test_oai_lists_records_in_pages(api: SearchApi, monkeypatch: pytest.MonkeyPa
     records = first.findall(f".//{OAI}record")
     assert len(records) == 3
     token = first.find(f".//{OAI}resumptionToken")
-    assert token is not None and token.text and token.get("completeListSize") == "4"
+    assert token is not None and token.text and token.get("completeListSize") == "5"
     rdf = records[0].find(f"{OAI}metadata/{{http://www.w3.org/1999/02/22-rdf-syntax-ns#}}RDF")
     assert rdf is not None
     second = oai(api, verb="ListRecords", resumptionToken=token.text)
-    assert len(second.findall(f".//{OAI}record")) == 1
+    assert len(second.findall(f".//{OAI}record")) == 2
     last = second.find(f".//{OAI}resumptionToken")
     assert last is not None and not last.text  # the list is complete
     identifiers = oai(api, verb="ListIdentifiers", metadataPrefix="dcat_ap")

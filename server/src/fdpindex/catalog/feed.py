@@ -1,7 +1,7 @@
 """The catalogue feed: harvested metadata republished as DCAT-AP (TASKS 11.5).
 
-Conformance design §6. One ``dcat:CatalogRecord`` per harvested catalogue,
-dataset, dataset series or data service, minted under the index's own URL
+Conformance design §6. One ``dcat:CatalogRecord`` per harvested FDP root,
+catalogue, dataset, dataset series or data service, minted under the index's own URL
 (from the search projection's stable id). The record says what it describes
 (``foaf:primaryTopic``, the resource under its own IRI), where the index got
 it (``dct:source``, the FDP's document) and when the index last saw it change
@@ -16,7 +16,13 @@ normalised or merged, and copies in several FDPs stay separate records.
 Records are read from the search projection, which already knows every
 resource's kind, IRI and node; the feed needs search on. Pages are keyset
 pages over the projection's row id, so a harvest between two requests
-neither repeats nor skips records. A strict feed (the conformance setting
+neither repeats nor skips records. ``since`` keeps the records that changed
+from a moment on, so a parent index reads only what changed (TASKS 16.2);
+FDP roots are records too (``dcat:service`` of the feed, since FDP-O makes
+an FDP a data service), so a parent gets each FDP's own description. Their
+record adds ``a dcat:DataService`` to the FDP: entailed by ``dcat:service``
+(its range), and what DCAT-AP needs a record's topic to be, which FDPs
+typed only as ``r3d:Repository`` do not say. A strict feed (the conformance setting
 ``surfaces.feed``) keeps only records that conform to the named pack.
 """
 
@@ -52,17 +58,20 @@ if TYPE_CHECKING:
     from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+    from fdpindex.config import Settings
+
 DCAT = Namespace("http://www.w3.org/ns/dcat#")
 DCT = Namespace("http://purl.org/dc/terms/")
 FOAF = Namespace("http://xmlns.com/foaf/0.1/")
 HYDRA = Namespace("http://www.w3.org/ns/hydra/core#")
 
-FEED_KINDS = ("catalog", "dataset", "series", "service")
+FEED_KINDS = ("fdp", "catalog", "dataset", "series", "service")
 LINK: dict[str, URIRef] = {
     "dataset": DCAT.dataset,
     "series": DCAT.dataset,
     "service": DCAT.service,
     "catalog": DCAT.catalog,
+    "fdp": DCAT.service,
 }
 MAX_PAGE = 500
 
@@ -76,6 +85,29 @@ class CatalogMeta:
     publisher: str
     publisher_url: str | None = None
     homepage: str | None = None
+
+    @classmethod
+    def of(cls, config: Settings) -> CatalogMeta:
+        return cls(
+            title=config.catalog_title,
+            description=config.catalog_description,
+            publisher=config.catalog_publisher or config.catalog_title,
+            publisher_url=config.catalog_publisher_url,
+            homepage=config.public_url,
+        )
+
+
+def describe_catalogue(graph: Graph, catalog: URIRef, meta: CatalogMeta) -> None:
+    """A catalogue of the index's: title, description, publisher, homepage."""
+    graph.add((catalog, RDF.type, DCAT.Catalog))
+    graph.add((catalog, DCT.title, Literal(meta.title, lang="en")))
+    graph.add((catalog, DCT.description, Literal(meta.description, lang="en")))
+    publisher: URIRef | BNode = URIRef(meta.publisher_url) if meta.publisher_url else BNode()
+    graph.add((catalog, DCT.publisher, publisher))
+    graph.add((publisher, RDF.type, FOAF.Agent))
+    graph.add((publisher, FOAF.name, Literal(meta.publisher)))
+    if meta.homepage:
+        graph.add((catalog, FOAF.homepage, URIRef(meta.homepage)))
 
 
 @dataclass
@@ -305,16 +337,7 @@ class CatalogFeed:
     # --- RDF -------------------------------------------------------------------
 
     def catalog_node(self, graph: Graph, catalog: URIRef) -> None:
-        meta = self.meta
-        graph.add((catalog, RDF.type, DCAT.Catalog))
-        graph.add((catalog, DCT.title, Literal(meta.title, lang="en")))
-        graph.add((catalog, DCT.description, Literal(meta.description, lang="en")))
-        publisher: URIRef | BNode = URIRef(meta.publisher_url) if meta.publisher_url else BNode()
-        graph.add((catalog, DCT.publisher, publisher))
-        graph.add((publisher, RDF.type, FOAF.Agent))
-        graph.add((publisher, FOAF.name, Literal(meta.publisher)))
-        if meta.homepage:
-            graph.add((catalog, FOAF.homepage, URIRef(meta.homepage)))
+        describe_catalogue(graph, catalog, self.meta)
 
     def add_record(
         self,
@@ -344,6 +367,8 @@ class CatalogFeed:
             # DCAT-AP allows one dct:conformsTo on a catalogue record: the first profile it
             # meets, in the deployment's order. The search and the reports list them all.
             graph.add((node, DCT.conformsTo, URIRef(record.conforms_to[0])))
+        if record.kind == "fdp":  # entailed by dcat:service; see the module docstring
+            graph.add((topic, RDF.type, DCAT.DataService))
         if catalog is not None:
             graph.add((catalog, DCAT.record, node))
             graph.add((catalog, LINK[record.kind], topic))

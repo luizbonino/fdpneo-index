@@ -113,11 +113,46 @@ GET /index/catalog?size=100
 Accept: text/turtle
 ```
 
+The FDPs themselves are records too, as data services of the catalogue
+(`dcat:service`). To read only what changed, for example since a previous
+harvest, add `since` (ISO 8601; UTC when no time zone is given):
+
+```http
+GET /index/catalog?since=2026-12-01T00:00:00Z
+```
+
 and over OAI-PMH, for harvesters that speak it:
 
 ```http
 GET /index/oai?verb=ListRecords&metadataPrefix=dcat_ap
 ```
+
+## The index itself
+
+`GET /` answers JSON by default: the index's name, version, and the
+addresses of its ping, search, SPARQL and feed. Asked for RDF (`Accept:
+text/turtle`, or `?format=ttl`, `jsonld`, `rdf`, `nt`) it describes the
+index for another index that would index it:
+
+```turtle
+<https://index.example.org/> a fdp-o:FAIRDataPointIndex , dcat:DataService ;
+    dcat:servesDataset <https://index.example.org/#directory> ,
+                       <https://index.example.org/index/catalog> .
+
+<https://index.example.org/#directory> a dcat:Catalog ;
+    dcat:service <https://fdp.example.org/> ;
+    dcat:record <https://index.example.org/#entry-2b7e…> .
+
+<https://index.example.org/#entry-2b7e…> a dcat:CatalogRecord ;
+    foaf:primaryTopic <https://fdp.example.org/> ;
+    fdp-o:indexState fdp-o:IndexStateActive ;
+    fdp-o:fetchedAt "2026-12-03T09:12:00Z"^^xsd:dateTime .
+```
+
+The directory lists the FDPs visitors can see; `fdp-o:indexState` is their
+state as `/index/entries` gives it (`IndexStateUnknown`, `Active`,
+`Inactive`, `Unreachable`, `Invalid`). The terms are proposed for the FAIR
+Data Point Ontology 2.1.
 
 ## FDPs
 

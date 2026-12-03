@@ -37,8 +37,8 @@ task are listed in the last column.
 | 13 Internationalisation | Every string translatable, locale switching, first translations, multilingual admin texts | 6/6 | – | – | ✅ Done | – |
 | 14 Documentation | Guides per audience (seekers, data holders, administrators, operators, integrators, agent builders), a docs site | 9/9 | – | – | ✅ Done | – |
 | 15 Statistics and provenance | A Statistics page with counts over time and maps; harvest provenance in PROV-O; metadata health and complete harvests | 14/14 | – | – | ✅ Done | – |
-| 16 Indexes of indexes | An index that indexes FDPs and other indexes; search everything or one index's FDPs | 0/8 | – | 8 | ⬜ Design in review | All eight |
-| **Total** | | **141/152** | **–** | **11** | | |
+| 16 Indexes of indexes | An index that indexes FDPs and other indexes; search everything or one index's FDPs | 2/8 | – | 6 | 🟨 In progress | 16.3 to 16.8 |
+| **Total** | | **143/152** | **–** | **9** | | |
 
 ## Phase 0 — Foundations
 
@@ -272,10 +272,10 @@ An index that indexes FDPs and other indexes, as the FAIR Data Point idea
 has it: a network's index over a thematic index, or catalogues over
 catalogues. Visitors search everything, or the FDPs of one index.
 
-- [ ] 16.1 Design: how a parent takes a child, registration, which FDPs enter, depth and cycles, scope, checks, terms — *proposed 2026-11-26, [`docs/design/hierarchy.md`](docs/design/hierarchy.md), seven questions open*
-- [ ] 16.2 What every index publishes: RDF self-description at `/`, FDP roots in the feed with their state, `since` on the feed, the chain of derivation
+- [x] 16.1 Design: how a parent takes a child, registration, which FDPs enter, depth and cycles, scope, checks, terms — *done: [`docs/design/hierarchy.md`](docs/design/hierarchy.md), the seven recommendations agreed 2026-12-03 (copies through the child's catalogue, with direct harvests as a per-child option; children ping and wait for an administrator; all the child accepts, minus FDPs left out; every level below, cycles cut; an Index facet; the parent's verdict; FDP-O terms)*
+- [x] 16.2 What every index publishes — *done: `GET /` in RDF on request (`fdpindex.catalog.directory`): the index (`fdp-o:FAIRDataPointIndex`, `dcat:DataService`), its directory `#directory` listing the FDPs visitors can see with `dcat:service` and a record each with `fdp-o:indexState`, `dct:issued`, `fdp-o:fetchedAt`; FDP roots in the feed and OAI-PMH (`dcat:service`, typed `dcat:DataService` as `dcat:service` entails); `since` on the feed. FDP-O draft: `fdp-o:IndexState` and its five states, `fdp-o:indexState`, `fdp-o:indexedVia`, the index as a metadata service (local branch, commit bdbb793). The chain of derivation needs a child to copy from: 16.4*
 - [ ] 16.3 Connector protocol and DCAT sources (12.1 and 12.2, built here)
-- [ ] 16.4 The index kind: probe, ping and registration, membership, harvests of a child, leaving out FDPs
+- [ ] 16.4 The index kind: probe, ping and registration, membership, harvests of a child (with the chain of derivation: `prov:wasDerivedFrom` the child's record, `fdp-o:indexedVia` the child), leaving out FDPs
 - [ ] 16.5 One entry per FDP across direct and indirect paths; cycles
 - [ ] 16.6 Scope: the Index facet, `?via=`, the directory filter, the child index's page, the membership in SPARQL
 - [ ] 16.7 Checks below a child; the option to harvest a child's FDPs directly

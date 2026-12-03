@@ -6171,7 +6171,38 @@
   "paths": {
     "/": {
       "get": {
+        "description": "The service information as JSON (the default), or, with format or an RDF type in Accept, the index described in RDF: an fdp-o:FAIRDataPointIndex with its directory, a dcat:Catalog listing every FDP it shows with its state (fdp-o:indexState), and its catalogue feed. A parent index reads this.",
         "operationId": "service_info__get",
+        "parameters": [
+          {
+            "description": "ttl, rdf, jsonld or nt",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ttl, rdf, jsonld or nt",
+              "title": "Format"
+            }
+          },
+          {
+            "in": "header",
+            "name": "accept",
+            "required": false,
+            "schema": {
+              "default": "application/json",
+              "title": "Accept",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6179,9 +6210,23 @@
                 "schema": {
                   "$ref": "#/components/schemas/ServiceInfo"
                 }
-              }
+              },
+              "application/ld+json": {},
+              "application/n-triples": {},
+              "application/rdf+xml": {},
+              "text/turtle": {}
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Service Info",
@@ -6453,7 +6498,7 @@
     },
     "/index/catalog": {
       "get": {
-        "description": "Harvested catalogues, datasets, series and services as a DCAT-AP catalogue: one dcat:CatalogRecord per resource (foaf:primaryTopic the resource, dct:source its FDP document, dct:conformsTo the profiles it meets) with the resource's triples as harvested. Paged with Hydra: follow hydra:next.",
+        "description": "Harvested catalogues, datasets, series and services as a DCAT-AP catalogue: one dcat:CatalogRecord per resource (foaf:primaryTopic the resource, dct:source its FDP document, dct:conformsTo the profiles it meets) with the resource's triples as harvested, FDP roots included. Paged with Hydra: follow hydra:next. With since, only records that changed from that moment on.",
         "operationId": "catalog_index_catalog_get",
         "parameters": [
           {
@@ -6485,6 +6530,25 @@
               "minimum": 1,
               "title": "Size",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Only records that changed from this moment on (ISO 8601)",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only records that changed from this moment on (ISO 8601)",
+              "title": "Since"
             }
           },
           {

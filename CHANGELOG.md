@@ -94,6 +94,13 @@ The first release will contain:
   content hash and staleness. SPARQL has the latest harvest of each FDP in
   `urn:fdpindex:provenance`; FDP, harvest and resource pages show it. Walks
   from before are rebuilt from their events. Migration 0022.
+- **What a parent index reads** (TASKS 16.2, indexes of indexes): `GET /`
+  answers RDF when asked (`format` or an RDF type in `Accept`; JSON stays
+  the default): the index as an `fdp-o:FAIRDataPointIndex`, and its
+  directory, a `dcat:Catalog` listing every FDP visitors can see with its
+  state (`fdp-o:indexState`). The catalogue feed now has a record per FDP
+  root (`dcat:service`), and `since` for the records that changed from a
+  moment on.
 - **The network's benchmarks** (TASKS 15.10): the FAIR Testing Resources
   benchmarks a network profile names (ERDERA's Onboarding Benchmark, for
   one) run through FAIR Champion on every record they apply to, read from

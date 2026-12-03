@@ -17,7 +17,7 @@ from typing import Annotated
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
@@ -57,6 +57,8 @@ from fdpindex.api.schemas import (
     instant,
 )
 from fdpindex.auth import Principal, current_principal, require_admin
+from fdpindex.catalog.directory import directory_graph
+from fdpindex.catalog.feed import CatalogMeta
 from fdpindex.durations import format_duration, parse_duration
 from fdpindex.errors import BadRequest, Forbidden, NotFound, RateLimited, Unauthorized
 from fdpindex.geo import valid as valid_country
@@ -169,9 +171,50 @@ async def receive_ping(ping: PingRequest, request: Request, index: Index) -> Res
     return Response(status_code=204)
 
 
-@router.get("/", tags=["Service"], response_model=ServiceInfo)
-async def service_info(request: Request) -> ServiceInfo:
-    return _service_info(request)
+@router.get(
+    "/",
+    tags=["Service"],
+    response_model=ServiceInfo,
+    description="The service information as JSON (the default), or, with format or an RDF "
+    "type in Accept, the index described in RDF: an fdp-o:FAIRDataPointIndex with its "
+    "directory, a dcat:Catalog listing every FDP it shows with its state "
+    "(fdp-o:indexState), and its catalogue feed. A parent index reads this.",
+    responses={200: {"content": {"application/json": {}, **{m: {} for m in RDF_TYPES}}}},
+)
+async def service_info(
+    request: Request,
+    index: Index,
+    format: Annotated[str | None, Query(description="ttl, rdf, jsonld or nt")] = None,
+    accept: Annotated[str, Header()] = "application/json",
+) -> ServiceInfo | Response:
+    if format is None and not _prefers_rdf(accept):
+        return _service_info(request)
+    media = _negotiate(format, accept)
+    config = request.app.state.config
+    base = (config.public_url or str(request.base_url)).rstrip("/")
+    threshold = await index.valid_threshold()
+    entries = await index.all_entries([EntryPermit.ACCEPTED], public=True)
+    feed = getattr(request.app.state, "catalog_feed", None)
+    graph = directory_graph(
+        base=base,
+        meta=CatalogMeta.of(config),
+        entries=[(entry, api_state(entry, threshold)) for entry in entries],
+        feed_iri=f"{base}/index/catalog" if feed is not None else None,
+    )
+    return Response(
+        graph.serialize(format=RDF_TYPES[media]), media_type=media, headers={"Vary": "Accept"}
+    )
+
+
+def _prefers_rdf(accept: str) -> bool:
+    """Whether the first type in Accept that the index answers is an RDF one (not JSON)."""
+    for part in accept.split(","):
+        media = part.split(";", 1)[0].strip().lower()
+        if media in RDF_TYPES:
+            return True
+        if media in {"application/json", "*/*", "application/*", "text/html"}:
+            return False
+    return False
 
 
 @router.get("/index/config", tags=["Service"], response_model=ServiceInfo)

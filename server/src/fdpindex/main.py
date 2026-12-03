@@ -357,16 +357,9 @@ def _catalog_feed(
     """The catalogue feed (TASKS 11.5): it lists records from the search projection."""
     if not config.catalog_enabled or search is None:
         return None
-    meta = CatalogMeta(
-        title=config.catalog_title,
-        description=config.catalog_description,
-        publisher=config.catalog_publisher or config.catalog_title,
-        publisher_url=config.catalog_publisher_url,
-        homepage=config.public_url,
-    )
     return CatalogFeed(
         factory,
-        meta,
+        CatalogMeta.of(config),
         hide_expired=index.hides_expired,
         minimum=(lambda: conformance.minimum("feed")) if conformance is not None else None,
         specs=conformance.specs if conformance is not None else None,

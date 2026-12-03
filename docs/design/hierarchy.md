@@ -1,6 +1,7 @@
 # Indexes of indexes (TASKS 16.1)
 
-Status: **proposed, for review** (2026-11-26). The questions are in §6.
+Status: **decided** (2026-12-03): the seven recommendations of §6 were
+agreed. 16.2 is built (§8); 16.3 to 16.8 are open.
 
 ## 1. Why
 
@@ -72,19 +73,28 @@ endpoint can come later if asked for.
 stays the default:
 
 ```turtle
-<https://index.example.org/> a fdp-o:FAIRDataPointIndex ;
+<https://index.example.org/> a fdp-o:FAIRDataPointIndex , dcat:DataService ;
     dct:title "Example index" ;
-    fdp-o:hasCatalogue <https://index.example.org/index/catalog> .   # term: question 7
+    dcat:servesDataset <https://index.example.org/#directory> ,
+                       <https://index.example.org/index/catalog> .
 
-<https://index.example.org/index/catalog> a dcat:Catalog ;
-    dcat:service <https://fdp1.example.org/> , <https://fdp2.example.org/> ;   # its FDPs
-    dcat:catalog <https://child.example.org/index/catalog> .                  # its child indexes
+<https://index.example.org/#directory> a dcat:Catalog ;
+    dcat:service <https://fdp1.example.org/> ;                   # its FDPs
+    dcat:catalog <https://child.example.org/#directory> ;        # its child indexes (16.4)
+    dcat:record <https://index.example.org/#entry-2b7e…> .
+
+<https://index.example.org/#entry-2b7e…> a dcat:CatalogRecord ;
+    foaf:primaryTopic <https://fdp1.example.org/> ;
+    fdp-o:indexState fdp-o:IndexStateActive .
 ```
 
 FDP-O makes an FDP a `dcat:DataService`, so `dcat:service` lists FDPs with
-existing terms; `dcat:catalog` lists child indexes' catalogues. What has no
-term yet is an FDP's **state in an index** (active, inactive, unreachable)
-and the link from the index to its catalogue (question 7).
+existing terms; `dcat:catalog` lists child indexes. The **directory** (what
+the index lists) and the **feed** (the copies it harvested) are two
+catalogues the index serves. An FDP's **state in an index** is on the
+directory's record of it (`fdp-o:indexState`, question 7); the index is an
+`fdp-o:MetadataService` in FDP-O 2.1, so `dcat:servesDataset` links it to
+both catalogues without a new term.
 
 An index can be a child only with `FDPINDEX_PUBLIC_URL` set: its IRIs must
 resolve, and its IRI is how cycles are found (§4.5).
@@ -93,8 +103,9 @@ resolve, and its IRI is how cycles are found (§4.5).
 
 For every index, whether it has a parent or not:
 
-- FDP roots in the feed (a record per FDP, with its state), so the parent
-  gets each FDP's own description and not only what lies below it.
+- FDP roots in the feed (a record per FDP), so the parent gets each FDP's
+  own description and not only what lies below it. Their state is in the
+  directory (§4.1), so the index states it once.
 - `since` on the feed: records changed after a moment, so a parent reads
   only what changed. A full read every seventh harvest (default) shows what
   was removed.
@@ -216,3 +227,31 @@ non-FDP sources; "sources" or "FDPs" in the wording) touch this design too.
   index's page, the membership in SPARQL.
 - 16.7 Checks below a child; the option to harvest a child's FDPs directly.
 - 16.8 Documentation: administering (hierarchies), data holders, API.
+
+## 8. As built
+
+**16.2 (2026-12-03).**
+
+- `GET /` in RDF (`fdpindex.catalog.directory`) as §4.1: the directory is
+  `<{public URL}/#directory>`, each FDP's record `<…/#entry-{uuid}>` with
+  `fdp-o:indexState`, `dct:issued` (registration), `dct:modified` and
+  `fdp-o:fetchedAt` (the last read of its root), and `rdfs:seeAlso` its
+  JSON. An FDP is named by its root metadata's subject, as in the feed, or
+  by its URL until the index has read it (`dcat:endpointURL` is always its
+  URL). Only FDPs visitors can see are listed. JSON stays the answer for
+  `application/json`, `text/html` and `*/*`, and when JSON comes first in
+  `Accept`.
+- The feed and OAI-PMH have a record per FDP root, linked with
+  `dcat:service`. The record adds `a dcat:DataService` to the FDP: entailed
+  by `dcat:service`, and needed by DCAT-AP, whose catalogue record shape
+  wants its topic to be a catalogue, dataset, series or data service. FDPs
+  typed only as `r3d:Repository` would otherwise fail it.
+- `since` on `GET /index/catalog` (the feed already had it for OAI-PMH's
+  `from`); Hydra links keep it.
+- FDP-O 2.1 draft (local branch `propose/fdpneo-index-harvest-terms`,
+  commit bdbb793): `fdp-o:IndexState` with `IndexStateUnknown`, `Active`,
+  `Inactive`, `Unreachable`, `Invalid`; `fdp-o:indexState` and
+  `fdp-o:indexedVia` on `dcat:CatalogRecord`; `fdp-o:FAIRDataPointIndex`
+  also an `fdp-o:MetadataService`.
+- The chain of derivation (§4.2, third point) needs a child to copy from and
+  comes with 16.4.

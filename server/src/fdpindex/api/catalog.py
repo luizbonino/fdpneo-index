@@ -2,7 +2,8 @@
 
 * ``GET /index/catalog``: the harvested metadata as a DCAT-AP catalogue of
   catalogue records, paged with Hydra (``after``, ``size``), in Turtle,
-  RDF/XML, JSON-LD or N-Triples.
+  RDF/XML, JSON-LD or N-Triples; ``since`` keeps records changed from a
+  moment on (TASKS 16.2: what a parent index reads after its first harvest).
 * ``GET /index/catalog/records/{id}``: one catalogue record with its
   resource's triples.
 * ``GET``/``POST /index/oai``: the same records over OAI-PMH 2.0.
@@ -10,6 +11,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated
 from urllib.parse import urlencode, urlsplit
 
@@ -56,25 +58,34 @@ def _urls(request: Request) -> tuple[str, str]:
     description="Harvested catalogues, datasets, series and services as a DCAT-AP "
     "catalogue: one dcat:CatalogRecord per resource (foaf:primaryTopic the resource, "
     "dct:source its FDP document, dct:conformsTo the profiles it meets) with the "
-    "resource's triples as harvested. Paged with Hydra: follow hydra:next.",
+    "resource's triples as harvested, FDP roots included. Paged with Hydra: follow "
+    "hydra:next. With since, only records that changed from that moment on.",
     responses={200: {"content": {media: {} for media in FORMATS}}},
 )
 async def catalog(
     request: Request,
     after: Annotated[int | None, Query(ge=0, description="Position from hydra:next")] = None,
     size: Annotated[int, Query(ge=1, le=500)] = 100,
+    since: Annotated[
+        datetime | None,
+        Query(description="Only records that changed from this moment on (ISO 8601)"),
+    ] = None,
     format: Annotated[str | None, Query(description="ttl, rdf, jsonld or nt")] = None,
     accept: Annotated[str, Header()] = "text/turtle",
 ) -> Response:
     media = _negotiate(format, accept)
     feed = _feed(request)
-    page = await feed.page(after=after, size=size)
+    if since is not None and since.tzinfo is None:
+        since = since.replace(tzinfo=UTC)
+    page = await feed.page(after=after, size=size, since=since)
     catalog_iri, records = _urls(request)
 
     def link(position: int | None) -> str:
         params: dict[str, str | int] = {"size": size}
         if position is not None:
             params["after"] = position
+        if since is not None:
+            params["since"] = since.isoformat()
         if format:
             params["format"] = format
         return f"{catalog_iri}?{urlencode(params)}"

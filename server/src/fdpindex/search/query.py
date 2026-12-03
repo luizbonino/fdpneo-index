@@ -268,6 +268,9 @@ class SearchParams:
     q: str = ""
     types: list[Kind] = field(default_factory=lambda: list(DEFAULT_TYPES))
     fdps: list[UUID] = field(default_factory=lambda: [])
+    # Kinds of source (TASKS 12.5): "fdp", "dcat"; empty: every kind, or FDPs only when
+    # the index shows DCAT sources apart.
+    sources: list[str] = field(default_factory=lambda: [])
     filters: dict[str, list[str]] = field(default_factory=lambda: {})
     ranges: dict[str, tuple[datetime | None, datetime | None]] = field(default_factory=lambda: {})
     # Temporal coverage overlapping these days (TASKS 8.3); None: no such filter.
@@ -543,6 +546,8 @@ class SearchService:
         params.minimum = None
         if not admin and self.conformance_minimum is not None:
             params.minimum = await self.conformance_minimum()
+        if not params.sources and await self.sources_apart():
+            params.sources = ["fdp"]
         await self._field_prefixes(params)
 
         captured = {" ".join(self.profile.path_iris(p)) for p in self.profile.capture.paths}
@@ -600,11 +605,18 @@ class SearchService:
             return True
         return settings.properties.visitors and not settings.hides(iri)
 
+    async def sources_apart(self) -> bool:
+        """Whether DCAT sources are shown apart from FDPs (TASKS 12.5)."""
+        return (await self._settings.get()).sources.display == "apart"
+
     async def visitor_conditions(self) -> list[ColumnElement[bool]]:
         """What every visitor's search is limited to, on ``search_resource`` and its entry:
-        accepted FDPs, expired ones left out when the policy hides them, and the minimum
-        conformance when one is set (TASKS 11.4). The statistics count the same records."""
+        accepted FDPs, expired ones left out when the policy hides them, the minimum
+        conformance when one is set (TASKS 11.4), and FDPs only when DCAT sources are
+        shown apart (TASKS 12.5). The statistics count the same records."""
         conditions: list[ColumnElement[bool]] = [E.permit == EntryPermit.ACCEPTED]
+        if await self.sources_apart():
+            conditions.append(E.kind == "fdp")
         if self._hide_expired:
             conditions.append(E.expired_at.is_(None))
         if self.conformance_minimum is not None:
@@ -638,6 +650,8 @@ class SearchService:
             conditions.append(scope.kind.in_(params.types))
         if skip != "fdp" and params.fdps:
             conditions.append(scope.entry_uuid.in_(params.fdps))
+        if skip != "source" and params.sources:
+            conditions.append(E.kind.in_(params.sources))
         if params.minimum:
             conditions.append(_has(CONFORMANCE_FIELD, [params.minimum], scope.id))
         for name, values in params.filters.items():
@@ -912,6 +926,7 @@ class SearchService:
                 await self._highlight(session, hits, params, postgres=postgres)
             for hit in hits:
                 hit.pop("fullDescription", None)
+            kinds = await self._source_kinds(session, params, threshold, postgres=postgres)
             assert params.facets is not None
             facets = {
                 names.get(name, name): await self._facet(
@@ -932,6 +947,7 @@ class SearchService:
                     "types": params.types,
                     "filters": {names.get(k, k): v for k, v in params.filters.items()},
                     "fdp": [str(u) for u in params.fdps],
+                    **({"source": params.sources} if params.sources else {}),
                     "lang": params.lang,
                     **({"collapse": True} if params.collapse else {}),
                     **({"bbox": list(params.bbox)} if params.bbox is not None else {}),
@@ -957,6 +973,7 @@ class SearchService:
                 "totalResults": total if collapsed_total is None else collapsed_total,
                 **({"resources": total} if collapsed_total is not None else {}),
                 **({"didYouMean": suggestion} if suggestion else {}),
+                **({"sourceKinds": kinds} if kinds is not None else {}),
                 **({"semantic": semantic_view} if semantic_view else {}),
                 "startIndex": params.page * params.size,
                 "nextCursor": (
@@ -1312,6 +1329,27 @@ class SearchService:
             and params.bbox is None
         )
 
+    async def _source_kinds(
+        self, session: AsyncSession, params: SearchParams, threshold: datetime, *, postgres: bool
+    ) -> dict[str, int] | None:
+        """Matches per kind of source, whichever kinds the search asked for (TASKS 12.5);
+        None while the index has no DCAT source, so FDP-only indexes pay nothing."""
+        has_dcat = await session.scalar(
+            select(E.uuid).where(E.kind == "dcat", E.permit == EntryPermit.ACCEPTED).limit(1)
+        )
+        if has_dcat is None:
+            return None
+        rows = await session.execute(
+            select(E.kind, func.count(R.id))
+            .select_from(R)
+            .join(E, E.uuid == R.entry_uuid)
+            .where(*self._conditions(params, threshold, postgres=postgres, skip="source"))
+            .group_by(E.kind)
+        )
+        counts = {"fdp": 0, "dcat": 0}
+        counts.update({str(kind): int(n) for kind, n in rows.all()})
+        return counts
+
     def _cache_key(self, params: SearchParams, name: str, size: int) -> tuple[Any, ...] | None:
         if not self._light(params) or self._facet_cache_seconds <= 0:
             return None
@@ -1325,6 +1363,7 @@ class SearchService:
             params.lang,
             tuple(sorted(params.types)),
             tuple(sorted(str(u) for u in params.fdps)),
+            tuple(sorted(params.sources)),
             params.fdp_state,
             filters,
             numbers,
@@ -2376,6 +2415,7 @@ def _fdp_view(entry: IndexEntry, threshold: datetime) -> dict[str, Any]:
         "clientUrl": entry.client_url,
         "title": _entry_title(entry),
         "state": api_state(entry, threshold),
+        "kind": entry.kind,  # fdp, or dcat: a DCAT source (TASKS 12.5)
     }
 
 

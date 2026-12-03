@@ -144,12 +144,15 @@ class CatalogFeed:
         hide_expired: Callable[[], Awaitable[bool]],
         minimum: Callable[[], Awaitable[str | None]] | None = None,
         specs: Callable[[], Awaitable[dict[str, tuple[str, dict[str, str]]]]] | None = None,
+        sources_apart: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self.meta = meta
         self._hide_expired = hide_expired
         self._minimum = minimum  # the feed's minimum: a pack id
         self._specs = specs
+        # DCAT sources shown apart (TASKS 12.5): the feed republishes FDPs only.
+        self._sources_apart = sources_apart
 
     # --- which records ------------------------------------------------------------
 
@@ -163,6 +166,8 @@ class CatalogFeed:
         ]
         if await self._hide_expired():
             conditions.append(IndexEntry.expired_at.is_(None))
+        if self._sources_apart is not None and await self._sources_apart():
+            conditions.append(IndexEntry.kind == "fdp")
         pack = await self._minimum() if self._minimum else None
         if pack is not None:
             conditions.append(

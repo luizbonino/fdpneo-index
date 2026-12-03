@@ -78,6 +78,9 @@ const source = computed(() =>
         {{ hit.fdp.title }}
       </router-link>
       <StateBadge v-if="down" :state="hit.fdp.state" />
+      <span v-if="hit.fdp.kind === 'dcat'" class="chip neutral" :title="t('search.dcatBadgeTitle')">
+        {{ t("search.dcatBadge") }}
+      </span>
       <template v-if="hit.catalog">
         <span class="sep" aria-hidden="true">›</span>
         <router-link class="catalog" :to="{ name: 'resource', params: { id: hit.catalog.id } }">

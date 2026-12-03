@@ -366,6 +366,7 @@ def _catalog_feed(
         hide_expired=index.hides_expired,
         minimum=(lambda: conformance.minimum("feed")) if conformance is not None else None,
         specs=conformance.specs if conformance is not None else None,
+        sources_apart=search.sources_apart,
     )
 
 

@@ -24,6 +24,9 @@ from tests.test_api import (
     Api,
     api,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
+from tests.test_conformance_service import (
+    search_api,  # noqa: F401  # pyright: ignore[reportUnusedImport]
+)
 
 pytestmark = pytest.mark.unit
 
@@ -494,3 +497,75 @@ def test_a_source_has_rules_of_its_own(api: Api, network: FakeNetwork) -> None: 
     assert bad.status_code == 400 and "unknown prefix" in bad.json()["message"]
     cleared = api.client.put(url, json={"options": {"sourceKeep": None}}, headers=ADMIN)
     assert cleared.json()["options"]["sourceKeep"] is None
+
+
+# --- display (TASKS 12.5) -------------------------------------------------------------------
+
+
+def _with_a_dcat_source(index: Any, network: FakeNetwork) -> str:
+    network.serve(f"{P}/catalog.ttl", CATALOG)
+    network.serve(f"{P}/dataset/c", DATASET_C)
+    created = index.client.post(
+        "/index/entries", json={"clientUrl": f"{P}/catalog.ttl", "kind": "dcat"}, headers=ADMIN
+    ).json()
+    index.settle()
+    return created["uuid"]
+
+
+def _hits(index: Any, **params: Any) -> dict[str, Any]:
+    response = index.client.get("/index/search", params={"type": "dataset", **params})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_dcat_sources_are_mixed_with_fdps_by_default(
+    search_api: Any,  # noqa: F811
+    network: FakeNetwork,
+) -> None:
+    _with_a_dcat_source(search_api, network)
+    everything = _hits(search_api, size=50)
+    kinds = {hit["fdp"]["kind"] for hit in everything["hits"]}
+    assert kinds == {"fdp", "dcat"}
+    counts = everything["sourceKinds"]
+    assert counts["dcat"] == 3 and counts["fdp"] > 0  # datasets a, b and c
+    only = _hits(search_api, source="dcat", size=50)
+    assert {hit["fdp"]["kind"] for hit in only["hits"]} == {"dcat"}
+    assert only["query"]["source"] == ["dcat"]
+    # The counts are of every kind, whichever kind is chosen.
+    assert only["sourceKinds"] == counts
+    assert search_api.client.get("/index/search", params={"source": "ckan"}).status_code == 400
+    feed = search_api.client.get("/index/catalog", headers={"Accept": "text/turtle"}).text
+    assert f"{P}/dataset/a" in feed
+
+
+def test_dcat_sources_apart_show_only_when_asked_for(
+    search_api: Any,  # noqa: F811
+    network: FakeNetwork,
+) -> None:
+    _with_a_dcat_source(search_api, network)
+    settings = search_api.client.get("/index/settings", headers=ADMIN).json()
+    settings.pop("isDefault")
+    settings["sources"]["display"] = "apart"
+    saved = search_api.client.put("/index/settings", json=settings, headers=ADMIN)
+    assert saved.status_code == 200, saved.text
+    default = _hits(search_api, size=50)
+    assert {hit["fdp"]["kind"] for hit in default["hits"]} == {"fdp"}
+    assert default["query"]["source"] == ["fdp"]
+    assert default["sourceKinds"]["dcat"] == 3  # so a visitor can ask for them
+    asked = _hits(search_api, source="dcat", size=50)
+    assert {hit["fdp"]["kind"] for hit in asked["hits"]} == {"dcat"}
+    feed = search_api.client.get("/index/catalog", headers={"Accept": "text/turtle"}).text
+    assert f"{P}/dataset/a" not in feed
+
+
+def test_the_directory_tells_dcat_sources_from_fdps(
+    search_api: Any,  # noqa: F811
+    network: FakeNetwork,
+) -> None:
+    _with_a_dcat_source(search_api, network)
+    info = search_api.client.get("/index/entries/info").json()
+    assert info["kinds"] == {"fdp": 1, "dcat": 1}
+    only = search_api.client.get("/index/entries", params={"kind": "dcat"}).json()["content"]
+    assert [e["kind"] for e in only] == ["dcat"]
+    fdps = search_api.client.get("/index/entries", params={"kind": "fdp"}).json()["content"]
+    assert [e["kind"] for e in fdps] == ["fdp"]

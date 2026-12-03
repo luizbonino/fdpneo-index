@@ -32,6 +32,16 @@ for hit in hits:
     print(hit["title"], hit["iri"], hit["fdp"]["clientUrl"])
 ```
 
+Where the index also holds DCAT sources (data portals, catalogues, single
+DCAT records), `source=fdp` or `source=dcat` limits the search to one kind
+of source, and the answer counts the matches of each (`sourceKinds`). An
+index that shows DCAT sources apart searches FDPs only unless `source` asks
+for them:
+
+```http
+GET /index/search?type=dataset&source=dcat
+```
+
 Filters are parameters named after the filter; the values are the ones
 `facets` returns. Several values of one filter are alternatives; `!` excludes
 a value:
@@ -193,6 +203,9 @@ The directory, in the Java FAIR Data Point index's format:
 ```http
 GET /index/entries?page=0&size=20
 ```
+
+`kind=fdp` or `kind=dcat` lists one kind of source; `/index/entries/info`
+counts the entries of each kind (`kinds`).
 
 An FDP's metadata health, when the index publishes reports:
 

@@ -1222,6 +1222,14 @@
             },
             "title": "Entriescount",
             "type": "object"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Entries per kind of source: fdp, dcat (TASKS 12.5)",
+            "title": "Kinds",
+            "type": "object"
           }
         },
         "required": [
@@ -5658,6 +5666,18 @@
             "title": "Sort",
             "type": "string"
           },
+          "source": {
+            "description": "Kinds of source (TASKS 12.5); empty: every kind, or FDPs only when the index shows DCAT sources apart",
+            "items": {
+              "enum": [
+                "fdp",
+                "dcat"
+              ],
+              "type": "string"
+            },
+            "title": "Source",
+            "type": "array"
+          },
           "types": {
             "items": {
               "type": "string"
@@ -5876,8 +5896,17 @@
       },
       "SourceSettings-Input": {
         "additionalProperties": false,
-        "description": "DCAT sources (TASKS 12.4, design note sources \u00a76): ``selection`` is ``everything``\na source holds, or ``filter``: what the network profile's rules, or a source's own,\nkeep. A change applies from each source's next harvest.",
+        "description": "DCAT sources (design note sources \u00a76, \u00a77). ``selection`` (TASKS 12.4) is\n``everything`` a source holds, or ``filter``: what the network profile's rules, or a\nsource's own, keep; a change applies from each source's next harvest. ``display``\n(TASKS 12.5) shows them ``mixed`` with FDPs, or ``apart``.",
         "properties": {
+          "display": {
+            "default": "mixed",
+            "enum": [
+              "mixed",
+              "apart"
+            ],
+            "title": "Display",
+            "type": "string"
+          },
           "selection": {
             "default": "everything",
             "enum": [
@@ -5893,8 +5922,17 @@
       },
       "SourceSettings-Output": {
         "additionalProperties": false,
-        "description": "DCAT sources (TASKS 12.4, design note sources \u00a76): ``selection`` is ``everything``\na source holds, or ``filter``: what the network profile's rules, or a source's own,\nkeep. A change applies from each source's next harvest.",
+        "description": "DCAT sources (design note sources \u00a76, \u00a77). ``selection`` (TASKS 12.4) is\n``everything`` a source holds, or ``filter``: what the network profile's rules, or a\nsource's own, keep; a change applies from each source's next harvest. ``display``\n(TASKS 12.5) shows them ``mixed`` with FDPs, or ``apart``.",
         "properties": {
+          "display": {
+            "default": "mixed",
+            "enum": [
+              "mixed",
+              "apart"
+            ],
+            "title": "Display",
+            "type": "string"
+          },
           "selection": {
             "default": "everything",
             "enum": [
@@ -5906,7 +5944,8 @@
           }
         },
         "required": [
-          "selection"
+          "selection",
+          "display"
         ],
         "title": "SourceSettings",
         "type": "object"
@@ -7558,6 +7597,23 @@
                 }
               ],
               "title": "Sort"
+            }
+          },
+          {
+            "description": "fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5)",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5)",
+              "enum": [
+                "",
+                "fdp",
+                "dcat"
+              ],
+              "title": "Kind",
+              "type": "string"
             }
           }
         ],

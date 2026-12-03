@@ -1946,6 +1946,13 @@ export interface components {
       entriesCount: {
         [key: string]: number;
       };
+      /**
+       * Kinds
+       * @description Entries per kind of source: fdp, dcat (TASKS 12.5)
+       */
+      kinds?: {
+        [key: string]: number;
+      };
     };
     /** EntryBenchmark */
     EntryBenchmark: {
@@ -3894,6 +3901,11 @@ export interface components {
        * @default
        */
       sort: string;
+      /**
+       * Source
+       * @description Kinds of source (TASKS 12.5); empty: every kind, or FDPs only when the index shows DCAT sources apart
+       */
+      source?: ("fdp" | "dcat")[];
       /** Types */
       types?: string[];
     };
@@ -3979,11 +3991,18 @@ export interface components {
     };
     /**
      * SourceSettings
-     * @description DCAT sources (TASKS 12.4, design note sources §6): ``selection`` is ``everything``
-     *     a source holds, or ``filter``: what the network profile's rules, or a source's own,
-     *     keep. A change applies from each source's next harvest.
+     * @description DCAT sources (design note sources §6, §7). ``selection`` (TASKS 12.4) is
+     *     ``everything`` a source holds, or ``filter``: what the network profile's rules, or a
+     *     source's own, keep; a change applies from each source's next harvest. ``display``
+     *     (TASKS 12.5) shows them ``mixed`` with FDPs, or ``apart``.
      */
     "SourceSettings-Input": {
+      /**
+       * Display
+       * @default mixed
+       * @enum {string}
+       */
+      display: "mixed" | "apart";
       /**
        * Selection
        * @default everything
@@ -3993,11 +4012,18 @@ export interface components {
     };
     /**
      * SourceSettings
-     * @description DCAT sources (TASKS 12.4, design note sources §6): ``selection`` is ``everything``
-     *     a source holds, or ``filter``: what the network profile's rules, or a source's own,
-     *     keep. A change applies from each source's next harvest.
+     * @description DCAT sources (design note sources §6, §7). ``selection`` (TASKS 12.4) is
+     *     ``everything`` a source holds, or ``filter``: what the network profile's rules, or a
+     *     source's own, keep; a change applies from each source's next harvest. ``display``
+     *     (TASKS 12.5) shows them ``mixed`` with FDPs, or ``apart``.
      */
     "SourceSettings-Output": {
+      /**
+       * Display
+       * @default mixed
+       * @enum {string}
+       */
+      display: "mixed" | "apart";
       /**
        * Selection
        * @default everything
@@ -4953,6 +4979,8 @@ export interface operations {
         page?: number;
         size?: number;
         sort?: string[] | null;
+        /** @description fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5) */
+        kind?: "" | "fdp" | "dcat";
       };
       header?: never;
       path?: never;

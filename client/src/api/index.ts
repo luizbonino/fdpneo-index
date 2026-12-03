@@ -101,6 +101,8 @@ export interface EntryQuery {
   sort?: string;
   page?: number;
   size?: number;
+  /** "fdp" or "dcat": one kind of source only (TASKS 12.5). */
+  kind?: string;
 }
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -117,11 +119,13 @@ export const api = {
 
   entries: (q: EntryQuery) =>
     request<EntryPage>(
-      `/index/entries${query({ state: q.state, permit: q.permit, q: q.q, sort: q.sort, page: q.page, size: q.size })}`,
+      `/index/entries${query({ state: q.state, permit: q.permit, q: q.q, sort: q.sort, page: q.page, size: q.size, kind: q.kind })}`,
     ),
   stats: (days: number) => request<Statistics>(`/index/stats${query({ days })}`),
   counts: (permit = "accepted") =>
-    request<{ entriesCount: Record<string, number> }>(`/index/entries/info${query({ permit })}`),
+    request<{ entriesCount: Record<string, number>; kinds?: Record<string, number> }>(
+      `/index/entries/info${query({ permit })}`,
+    ),
   entry: (uuid: string) => request<EntryDetail>(`/index/entries/${uuid}`),
   entryHealth: (uuid: string) => request<MetadataHealth | null>(`/index/entries/${uuid}/health`),
   healthTable: () => request<HealthRow[]>("/index/health"),

@@ -41,8 +41,10 @@ const page = computed(() => Math.max(0, Number(param("page") || "1") - 1));
 const permit = computed(() => (session.isAdmin ? param("permit") || "accepted" : "accepted"));
 const search = ref(param("q"));
 
+const kind = computed(() => (["fdp", "dcat"].includes(param("kind")) ? param("kind") : ""));
 const query = computed(() => ({
   state: state.value,
+  kind: kind.value,
   q: param("q"),
   sort: SORTS[sortKey.value],
   page: page.value,
@@ -53,6 +55,8 @@ const query = computed(() => ({
 const entries = useEntries(query);
 const counts = useCounts(permit);
 const pendingCounts = useCounts("pending");
+/** DCAT sources (TASKS 12.5): a filter of their own once the index has one. */
+const hasDcat = computed(() => (counts.data.value?.kinds?.dcat ?? 0) > 0 || kind.value === "dcat");
 const pending = computed(() =>
   session.isAdmin ? (pendingCounts.data.value?.entriesCount.ALL ?? 0) : 0,
 );
@@ -90,7 +94,7 @@ const tiles = computed(() => [
   })).filter((tile) => !OCCASIONAL.has(tile.key) || !!tile.count || state.value === tile.key),
 ]);
 
-const filtered = computed(() => !!(state.value || param("q")));
+const filtered = computed(() => !!(state.value || param("q") || kind.value));
 const totalPages = computed(() => entries.data.value?.totalPages ?? 0);
 
 const checkingAll = ref(false);
@@ -164,6 +168,18 @@ async function checkAll() {
           <option value="all">{{ t("state.ALL") }}</option>
         </select>
       </label>
+      <label v-if="hasDcat" class="row">
+        <span class="muted small">{{ t("directory.kindFilter") }}</span>
+        <select
+          class="input select"
+          :value="kind"
+          @change="update({ kind: ($event.target as HTMLSelectElement).value || undefined })"
+        >
+          <option value="">{{ t("directory.kinds.all") }}</option>
+          <option value="fdp">{{ t("directory.kinds.fdp") }}</option>
+          <option value="dcat">{{ t("directory.kinds.dcat") }}</option>
+        </select>
+      </label>
       <label class="row">
         <span class="muted small">{{ t("directory.sort") }}</span>
         <select
@@ -190,7 +206,11 @@ async function checkAll() {
       <h2>{{ filtered ? t("directory.emptyFiltered") : t("directory.empty") }}</h2>
       <p class="muted">{{ filtered ? "" : t("directory.emptyHint") }}</p>
       <div class="row">
-        <button v-if="filtered" class="btn" @click="update({ state: undefined, q: undefined })">
+        <button
+          v-if="filtered"
+          class="btn"
+          @click="update({ state: undefined, q: undefined, kind: undefined })"
+        >
           {{ t("directory.clearFilters") }}
         </button>
         <router-link v-else class="btn primary" :to="{ name: 'register' }">{{
@@ -201,12 +221,19 @@ async function checkAll() {
 
     <section v-else class="card flush" :aria-busy="entries.isFetching.value">
       <p class="muted small results">
-        {{ t("directory.results", entries.data.value?.totalElements ?? 0) }}
+        {{
+          t(
+            hasDcat ? "directory.resultsSources" : "directory.results",
+            entries.data.value?.totalElements ?? 0,
+          )
+        }}
       </p>
       <table class="table entries">
         <thead>
           <tr>
-            <th scope="col">{{ t("directory.columns.fdp") }}</th>
+            <th scope="col">
+              {{ t(hasDcat ? "directory.columns.source" : "directory.columns.fdp") }}
+            </th>
             <th scope="col">{{ t("directory.columns.state") }}</th>
             <th scope="col">{{ t("directory.columns.lastSeen") }}</th>
             <th scope="col">{{ t("directory.columns.registered") }}</th>
@@ -217,11 +244,19 @@ async function checkAll() {
             <td colspan="4" class="muted">{{ t("common.loading") }}</td>
           </tr>
           <tr v-for="entry in entries.data.value?.content ?? []" :key="entry.uuid">
-            <td class="fdp">
-              <router-link class="name" :to="{ name: 'entry', params: { uuid: entry.uuid } }">
-                {{ entry.title || hostOf(entry.clientUrl) }}
-              </router-link>
-              <span class="mono small muted truncate">{{ entry.clientUrl }}</span>
+            <td>
+              <div class="fdp">
+                <router-link class="name" :to="{ name: 'entry', params: { uuid: entry.uuid } }">
+                  {{ entry.title || hostOf(entry.clientUrl) }}
+                </router-link>
+                <span
+                  v-if="entry.kind === 'dcat'"
+                  class="chip neutral kind"
+                  :title="t('search.dcatBadgeTitle')"
+                  >{{ t("search.dcatBadge") }}</span
+                >
+                <span class="mono small muted truncate">{{ entry.clientUrl }}</span>
+              </div>
             </td>
             <td>
               <div class="row">
@@ -341,6 +376,9 @@ async function checkAll() {
   display: grid;
   gap: 2px;
   max-width: 520px;
+}
+.entries .kind {
+  justify-self: start;
 }
 .entries .name {
   font-weight: var(--fair-weight-semibold);

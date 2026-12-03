@@ -10,7 +10,7 @@
  */
 
 import type { LocationQuery, LocationQueryRaw } from "vue-router";
-import { KINDS, isPropertyFacet, type Kind } from "./api";
+import { KINDS, SOURCE_KINDS, isPropertyFacet, type Kind } from "./api";
 
 /** The tabs under the search box; other kinds (distribution, series) are reachable by URL. */
 export const TYPE_TABS = ["", "dataset", "catalog", "service", "fdp"] as const;
@@ -34,6 +34,8 @@ export interface SearchState {
   active: boolean;
   /** One hit per group of copies across FDPs (`collapse=true`, TASKS 8.8). */
   collapse: boolean;
+  /** Kind of source (TASKS 12.5): "" the index's default, "fdp", "dcat" or "all". */
+  source: SourceChoice;
   /** `minLon,minLat,maxLon,maxLat`: resources whose area intersects it (TASKS 9.8). */
   bbox: string;
   sort: string;
@@ -41,6 +43,9 @@ export interface SearchState {
   /** Property facets the reader added (`prop:<IRI>`), in the order added. */
   added: string[];
 }
+
+export const SOURCE_CHOICES = ["all", "fdp", "dcat"] as const;
+export type SourceChoice = "" | (typeof SOURCE_CHOICES)[number];
 
 type QueryValue = LocationQuery[string] | undefined;
 
@@ -89,6 +94,9 @@ export function fromQuery(query: LocationQuery, facets: string[]): SearchState {
     numbers,
     active: one(query.fdpState) === "ACTIVE",
     collapse: one(query.collapse) === "true",
+    source: (SOURCE_CHOICES as readonly string[]).includes(one(query.source))
+      ? (one(query.source) as SourceChoice)
+      : "",
     bbox: parseBox(one(query.bbox)) ? one(query.bbox) : "",
     sort: (SORTS as readonly string[]).includes(one(query.sort)) ? one(query.sort) : "",
     page: Number.isFinite(page) && page > 0 ? page : 1,
@@ -115,6 +123,7 @@ export function toQuery(state: SearchState): LocationQueryRaw {
   }
   if (state.active) query.fdpState = "ACTIVE";
   if (state.collapse) query.collapse = "true";
+  if (state.source) query.source = state.source;
   if (state.bbox) query.bbox = state.bbox;
   if (state.sort) query.sort = state.sort;
   if (state.page > 1) query.page = String(state.page);
@@ -149,6 +158,8 @@ export function apiParams(
   }
   if (state.active) params.set("fdpState", "ACTIVE");
   if (state.collapse) params.set("collapse", "true");
+  if (state.source === "all") for (const kind of SOURCE_KINDS) params.append("source", kind);
+  else if (state.source) params.set("source", state.source);
   if (state.bbox) params.set("bbox", state.bbox);
   if (state.sort) params.set("sort", sortParam(state.sort));
   params.set("page", String(state.page - 1));

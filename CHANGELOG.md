@@ -104,6 +104,11 @@ The first release will contain:
   `everything` or `filter`; rules in the network profile's `sources.keep`
   (theme, keyword, text, publisher, any property, catalogue) or a source's
   own (`sourceKeep`); harvests count what was left out. Migration 0024.
+- **How DCAT sources show** (TASKS 12.5): setting `sources.display`,
+  `mixed` (the default) or `apart`; search's `source` filter and
+  `sourceKinds` counts, the Kind of source choice and a DCAT badge in the
+  client; the directory's Kind filter (`kind`, `kinds`); apart, statistics
+  and the feed keep to FDPs.
 - **What a parent index reads** (TASKS 16.2, indexes of indexes): `GET /`
   answers RDF when asked (`format` or an RDF type in `Accept`; JSON stays
   the default): the index as an `fdp-o:FAIRDataPointIndex`, and its

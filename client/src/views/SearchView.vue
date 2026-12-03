@@ -34,6 +34,7 @@ import {
   PERIOD_BOUND,
   RANGE_FIELDS,
   SORTS,
+  SOURCE_CHOICES,
   TYPE_TABS,
   addFacet,
   apiParams,
@@ -50,6 +51,7 @@ import {
   toggle,
   type Chip,
   type SearchState,
+  type SourceChoice,
 } from "@/search/state";
 import FacetGroup from "@/components/search/FacetGroup.vue";
 import FacetDialog from "@/components/search/FacetDialog.vue";
@@ -225,6 +227,19 @@ const results = useQuery({
   retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 1,
 });
 const data = computed(() => results.data.value);
+/** Kinds of source (TASKS 12.5): offered once the index has a DCAT source. */
+const sourceKinds = computed(() => data.value?.sourceKinds ?? null);
+const sourceChoice = computed<SourceChoice>(() => {
+  if (state.value.source) return state.value.source;
+  const asked = data.value?.query.source ?? [];
+  return asked.length === 1 ? (asked[0] ?? "all") : "all";
+});
+function sourceCount(choice: SourceChoice): number {
+  const counts = sourceKinds.value;
+  if (!counts) return 0;
+  return choice === "all" ? counts.fdp + counts.dcat : choice ? counts[choice] : 0;
+}
+const integer = computed(() => new Intl.NumberFormat(currentLocale()));
 const rest = useQuery({
   queryKey: computed(() => ["search-facets", restParams.value?.toString() ?? "", session.isAdmin]),
   queryFn: () => searchApi.search(restParams.value!),
@@ -240,7 +255,7 @@ function label(record: Record<string, string> | undefined, fallback: string): st
   return localized(record, fallback);
 }
 function facetTitle(name: string): string {
-  if (name === "fdp") return t("search.fdpFacet");
+  if (name === "fdp") return t(sourceKinds.value ? "search.sourceFacet" : "search.fdpFacet");
   if (name === "type") return t("search.typeFacet");
   const tree = facetInfo.value.find((f) => f.hierarchy === name);
   if (tree) return t("search.tree.orNarrower", { name: facetTitle(tree.name) });
@@ -258,7 +273,8 @@ function fieldLabel(name: string): string {
   return label(landing.data.value?.fields[name]?.label, name);
 }
 function facetHelp(name: string): string | undefined {
-  if (name === "fdp") return t("search.fdpFacetHelp");
+  if (name === "fdp")
+    return t(sourceKinds.value ? "search.sourceFacetHelp" : "search.fdpFacetHelp");
   const info = facetInfo.value.find((f) => f.name === name);
   return info ? label(info.help, "") || undefined : undefined;
 }
@@ -539,6 +555,24 @@ const counters = computed(() => {
           {{ t("search.collapse") }}
           <HelpTip :title="t('search.collapse')" :text="t('search.collapseHelp')" />
         </label>
+
+        <fieldset v-if="sourceKinds" class="source-kind">
+          <legend>
+            {{ t("search.sourceKind") }}
+            <HelpTip :title="t('search.sourceKind')" :text="t('search.sourceKindHelp')" />
+          </legend>
+          <label v-for="choice in SOURCE_CHOICES" :key="choice" class="active">
+            <input
+              type="radio"
+              name="source-kind"
+              :value="choice"
+              :checked="sourceChoice === choice"
+              @change="go({ ...state, source: choice, page: 1 })"
+            />
+            {{ t(`search.sourceKinds.${choice}`) }}
+            <span class="muted small">{{ integer.format(sourceCount(choice)) }}</span>
+          </label>
+        </fieldset>
 
         <FacetGroup
           v-for="facet in mainFacets"
@@ -1024,6 +1058,22 @@ const counters = computed(() => {
   gap: var(--fair-space-2);
   padding: var(--fair-space-2) 0;
   font-size: var(--fair-text-sm);
+}
+.source-kind {
+  margin: 0;
+  padding: var(--fair-space-2) 0;
+  border: 0;
+}
+.source-kind legend {
+  display: flex;
+  align-items: center;
+  gap: var(--fair-space-1);
+  padding: 0;
+  font-size: var(--fair-text-sm);
+  font-weight: var(--fair-weight-semibold);
+}
+.source-kind .active {
+  padding: var(--fair-space-1) 0;
 }
 .dates {
   margin: 0;

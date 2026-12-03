@@ -56,6 +56,7 @@ router = APIRouter(tags=["Search"])
 
 Caller = Annotated[Principal, Depends(current_principal)]
 
+SOURCE_KINDS = ("fdp", "dcat")
 RESERVED = {
     "q",
     "semantic",
@@ -65,6 +66,7 @@ RESERVED = {
     "output",
     "type",
     "fdp",
+    "source",
     "fdpState",
     "lang",
     "sort",
@@ -190,10 +192,14 @@ def _params(request: Request, service: SearchService, lang: str) -> SearchParams
         if query.get(f"{name}Min") or query.get(f"{name}Max")
     }
     facets = query.get("facets")
+    sources = [s for v in query.getlist("source") for s in v.split(",") if s]
+    if any(s not in SOURCE_KINDS for s in sources):
+        raise BadRequest("source: fdp or dcat")
     params = SearchParams(
         q=query.get("q", ""),
         types=[t for v in query.getlist("type") for t in v.split(",") if t],  # pyright: ignore[reportArgumentType]
         fdps=fdps,
+        sources=sources,
         filters=filters,
         ranges=ranges,
         temporal=temporal,
@@ -402,6 +408,11 @@ class SearchRequest(BaseModel):
     types: list[str] = Field(default_factory=lambda: [])
     lang: str | None = None
     fdp: list[UUID] = Field(default_factory=lambda: [], max_length=100)
+    source: list[Literal["fdp", "dcat"]] = Field(
+        default_factory=lambda: [],
+        description="Kinds of source (TASKS 12.5); empty: every kind, or FDPs only when the "
+        "index shows DCAT sources apart",
+    )
     fdp_state: str | None = Field(default=None, alias="fdpState")
     filters: list[FilterRequest] = Field(default_factory=lambda: [], max_length=50)
     sort: str = ""
@@ -422,6 +433,7 @@ def _structured(body: SearchRequest, service: SearchService, lang: str) -> Searc
         q=body.q,
         types=list(body.types),  # pyright: ignore[reportArgumentType]
         fdps=list(body.fdp),
+        sources=list(body.source),
         fdp_state=body.fdp_state,
         lang=lang,
         sort=body.sort,

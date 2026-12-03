@@ -69,9 +69,12 @@ export const de: Messages = {
       name: "Adresse (A–Z)",
     },
     permitFilter: "Anzeigen",
+    kindFilter: "Art",
+    kinds: { all: "Alle Arten", fdp: "FAIR Data Points", dcat: "DCAT-Quellen" },
     byStatus: "Nach Status",
     columns: {
       fdp: "FAIR Data Point",
+      source: "Quelle",
       state: "Status",
       lastSeen: "Zuletzt geprüft",
       registered: "Registriert",
@@ -86,6 +89,7 @@ export const de: Messages = {
     checkAllDone: "Alle FDPs werden im Hintergrund geprüft.",
     pending: "{n} warten auf Freigabe",
     results: "Keine Ergebnisse | Ein FDP | {n} FDPs",
+    resultsSources: "Keine Ergebnisse | Eine Quelle | {n} Quellen",
     page: "Seite {page} von {pages}",
     previous: "Zurück",
     next: "Weiter",
@@ -798,6 +802,15 @@ export const de: Messages = {
     typeFacet: "Typ",
     fdpFacet: "FAIR Data Point",
     fdpFacetHelp: "Der FAIR Data Point, von dem die Metadaten abgerufen wurden.",
+    sourceKind: "Art der Quelle",
+    sourceKindHelp:
+      "FAIR Data Points beschreiben sich und ihre Metadaten, wie es die FDP-Spezifikation verlangt. DCAT-Quellen sind Datenportale, Kataloge und einzelne Datensätze, die DCAT veröffentlichen, ohne FAIR Data Points zu sein.",
+    sourceKinds: { all: "Alle Quellen", fdp: "FAIR Data Points", dcat: "DCAT-Quellen" },
+    sourceFacet: "Quelle",
+    sourceFacetHelp:
+      "Der FAIR Data Point oder die DCAT-Quelle, aus der die Metadaten geerntet wurden.",
+    dcatBadge: "DCAT",
+    dcatBadgeTitle: "Aus einer DCAT-Quelle, kein FAIR Data Point",
     onlyActive: "Nur erreichbare FDPs",
     collapse: "Kopien gruppieren",
     collapseHelp:

@@ -42,7 +42,7 @@ const form = reactive<SettingsForm>({
   checkBeforeRegistering: "policy",
   benchmarks: { mode: "off", runner: null, interval: "PT168H", dailyCalls: 5000, pauseSeconds: 5 },
   // DCAT sources (TASKS 12.4): carried through so a save keeps it; its control comes in 12.7.
-  sources: { selection: "everything" },
+  sources: { selection: "everything", display: "mixed" },
 });
 const errors = ref<Record<string, string>>({});
 const saving = ref(false);

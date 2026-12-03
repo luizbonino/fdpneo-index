@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import math
 from datetime import timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import structlog
@@ -275,11 +275,16 @@ async def list_entries(
     page: Annotated[int, Query(ge=0)] = 0,
     size: Annotated[int, Query(ge=1)] = 20,
     sort: Annotated[list[str] | None, Query()] = None,
+    kind: Annotated[
+        Literal["", "fdp", "dcat"],
+        Query(description="fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5)"),
+    ] = "",
 ) -> EntryPageView:
     size = min(size, MAX_PAGE_SIZE)
     result = await index.list_entries(
         permits=_permits(caller, permit),
         state=state,
+        kind=kind,
         query=q,
         sort=sort,
         page=page,
@@ -311,8 +316,11 @@ async def all_entries(index: Index, caller: Caller, permit: str = "accepted") ->
 
 @router.get("/index/entries/info", tags=["Index"], response_model=EntriesInfoView)
 async def entries_info(index: Index, caller: Caller, permit: str = "accepted") -> EntriesInfoView:
+    permits = _permits(caller, permit)
+    public = not caller.is_admin
     return EntriesInfoView(
-        entries_count=await index.counts(_permits(caller, permit), public=not caller.is_admin)
+        entries_count=await index.counts(permits, public=public),
+        kinds=await index.kind_counts(permits, public=public),
     )
 
 

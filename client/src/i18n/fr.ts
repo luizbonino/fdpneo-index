@@ -68,9 +68,12 @@ export const fr: Messages = {
       name: "Adresse (A–Z)",
     },
     permitFilter: "Afficher",
+    kindFilter: "Type",
+    kinds: { all: "Tous les types", fdp: "FAIR Data Points", dcat: "Sources DCAT" },
     byStatus: "Par état",
     columns: {
       fdp: "FAIR Data Point",
+      source: "Source",
       state: "État",
       lastSeen: "Dernière vérification",
       registered: "Enregistré",
@@ -85,6 +88,7 @@ export const fr: Messages = {
     checkAllDone: "Vérification de tous les FDP en arrière-plan.",
     pending: "{n} en attente d’approbation",
     results: "Aucun résultat | Un FDP | {n} FDP",
+    resultsSources: "Aucun résultat | Une source | {n} sources",
     page: "Page {page} sur {pages}",
     previous: "Précédent",
     next: "Suivant",
@@ -796,6 +800,15 @@ export const fr: Messages = {
     typeFacet: "Type",
     fdpFacet: "FAIR Data Point",
     fdpFacetHelp: "Le FAIR Data Point d’où les métadonnées ont été moissonnées.",
+    sourceKind: "Type de source",
+    sourceKindHelp:
+      "Les FAIR Data Points se décrivent, eux et leurs métadonnées, comme le demande la spécification FDP. Les sources DCAT sont des portails de données, des catalogues et des notices isolées qui publient du DCAT sans être des FAIR Data Points.",
+    sourceKinds: { all: "Toutes les sources", fdp: "FAIR Data Points", dcat: "Sources DCAT" },
+    sourceFacet: "Source",
+    sourceFacetHelp:
+      "Le FAIR Data Point ou la source DCAT d’où les métadonnées ont été moissonnées.",
+    dcatBadge: "DCAT",
+    dcatBadgeTitle: "Issu d’une source DCAT, pas d’un FAIR Data Point",
     onlyActive: "Seulement les FDP joignables",
     collapse: "Regrouper les copies",
     collapseHelp:

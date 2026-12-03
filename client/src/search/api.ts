@@ -27,7 +27,13 @@ export interface FdpView {
   clientUrl: string;
   title: string;
   state: string;
+  /** "fdp", or "dcat": a DCAT source, not a FAIR Data Point (TASKS 12.5). */
+  kind?: string;
 }
+
+/** Kinds of source a search can be limited to (TASKS 12.5). */
+export const SOURCE_KINDS = ["fdp", "dcat"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 /** A piece of a highlighted title or description; `match` marks a searched word. */
 export interface Segment {
@@ -97,7 +103,9 @@ export interface FacetResult {
 }
 
 export interface SearchResult {
-  query: { q: string; types: Kind[]; sort: string; lang: string };
+  query: { q: string; types: Kind[]; sort: string; lang: string; source?: SourceKind[] };
+  /** Matches per kind of source, whichever is chosen; only once a DCAT source exists. */
+  sourceKinds?: Record<SourceKind, number>;
   /** No hits for these words: the corrected search, if it finds something (TASKS 10.2). */
   didYouMean?: { q: string; totalResults: number };
   /** Collapsed: the number of groups; `resources` the resources they stand for. */

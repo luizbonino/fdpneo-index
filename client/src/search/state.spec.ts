@@ -46,6 +46,7 @@ describe("search URL state", () => {
       numbers: {},
       active: true,
       collapse: false,
+      source: "",
       bbox: "",
       sort: "modified",
       page: 3,

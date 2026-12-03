@@ -92,7 +92,7 @@ def test_default_settings_serialise_like_the_reference() -> None:
             "dailyCalls": 5000,
             "pauseSeconds": 5,
         },
-        "sources": {"selection": "everything"},  # TASKS 12.4
+        "sources": {"selection": "everything", "display": "mixed"},  # TASKS 12.4, 12.5
     }
 
 

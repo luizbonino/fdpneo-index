@@ -476,6 +476,10 @@ class EntryCreateRequest(RegisterRequest):
 
 class EntriesInfoView(_Api):
     entries_count: dict[str, int] = Field(serialization_alias="entriesCount")
+    kinds: dict[str, int] = Field(
+        default_factory=lambda: {},
+        description="Entries per kind of source: fdp, dcat (TASKS 12.5)",
+    )
 
 
 class DuplicateGroupView(_Api):

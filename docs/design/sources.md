@@ -1,7 +1,7 @@
 # Sources beyond FDPs — design
 
-- Status: **decided for DCAT sources** (2026-12-03); 12.2, 12.3 and 12.4
-  built (§11). CKAN and Molgenis (§9) still proposed. Phase 12 in `TASKS.md`.
+- Status: **decided for DCAT sources** (2026-12-03); 12.2 to 12.5 built
+  (§11). CKAN and Molgenis (§9) still proposed. Phase 12 in `TASKS.md`.
 - First draft: 2026-11-19, after FDPneo `docs/architecture/discovery.md`
   §1 and §2.
 - Context: PostgreSQL with `harvested_node` as the store, one graph per
@@ -302,3 +302,23 @@ Setting **Sources: how to show them**: `mixed` (the default) or `apart`.
 - The run budget counts what is kept, so a filtered run reads further into
   a portal (bytes and time still bound it). On data.gouv.fr, a `text` rule
   "santé" kept 153 resources and left out 2 284 over five pages.
+
+**12.5 (2026-12-03).**
+
+- Setting `sources.display`: `mixed` (the default) or `apart`.
+- Search: `source` (`fdp`, `dcat`; both: every kind) and `sourceKinds`, the
+  matches per kind whichever is chosen, given only once the index has a
+  DCAT source, so FDP-only indexes run no extra query. Apart, a search
+  without `source` keeps to FDPs (`query.source` says so). Each hit's `fdp`
+  carries `kind`. The client: a **Kind of source** choice with counts in
+  the filters, a DCAT badge on cards, the FDP filter named **Source**.
+- Statistics count as visitors see: apart, without DCAT sources. The feed
+  leaves them out when apart.
+- Directory: rather than a separate group, which a paged list cannot keep
+  apart, a **Kind** filter (`kind` on `/index/entries`, `kinds` counts on
+  `/index/entries/info`) shown once a DCAT source exists, a DCAT badge on
+  rows, and "sources" for "FDPs" in the count and the column.
+- Seen in a browser with data.gov.ie, a loose EU-portal dataset and an FDP
+  (PostgreSQL; light, dark and phone, no overflow or console errors). On
+  SQLite, concurrent harvests and projection lose writes (one shared
+  connection): local trials need PostgreSQL.

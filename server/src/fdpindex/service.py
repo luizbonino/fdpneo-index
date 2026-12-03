@@ -1925,6 +1925,7 @@ class IndexService:
         *,
         permits: list[EntryPermit],
         state: str = "",
+        kind: str = "",
         query: str = "",
         sort: list[str] | None = None,
         page: int = 0,
@@ -1939,6 +1940,8 @@ class IndexService:
         state_condition = self._state_filter(state, threshold)
         if state_condition is not None:
             conditions.append(state_condition)
+        if kind:
+            conditions.append(IndexEntry.kind == kind)
         if query.strip():
             # A small directory: a substring match on the URL and the title is enough.
             text = (
@@ -1995,6 +1998,21 @@ class IndexService:
                 .order_by(IndexEntry.created_at.desc())
             )
             return list(rows.scalars().all())
+
+    async def kind_counts(
+        self, permits: list[EntryPermit], *, public: bool = False
+    ) -> dict[str, int]:
+        """Entries per kind of source (TASKS 12.5), as the directory lists them."""
+        hidden = await self._public_conditions(public)
+        async with self._session_factory() as session:
+            rows = await session.execute(
+                select(IndexEntry.kind, func.count())
+                .where(IndexEntry.permit.in_(permits), *hidden)
+                .group_by(IndexEntry.kind)
+            )
+            counts = {"fdp": 0, "dcat": 0}
+            counts.update({str(k): int(n) for k, n in rows.all()})
+        return counts
 
     async def counts(self, permits: list[EntryPermit], *, public: bool = False) -> dict[str, int]:
         threshold = await self.valid_threshold()

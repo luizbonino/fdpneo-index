@@ -181,11 +181,15 @@ class BenchmarkSettings(_Camel):
 
 
 class SourceSettings(_Camel):
-    """DCAT sources (TASKS 12.4, design note sources §6): ``selection`` is ``everything``
-    a source holds, or ``filter``: what the network profile's rules, or a source's own,
-    keep. A change applies from each source's next harvest."""
+    """DCAT sources (design note sources §6, §7). ``selection`` (TASKS 12.4) is
+    ``everything`` a source holds, or ``filter``: what the network profile's rules, or a
+    source's own, keep; a change applies from each source's next harvest. ``display``
+    (TASKS 12.5) shows them ``mixed`` with FDPs, or ``apart``."""
 
     selection: Literal["everything", "filter"] = "everything"
+    # TASKS 12.5: "mixed" with FDPs in search, statistics and the feed (the default), or
+    # "apart": left out unless a visitor asks for them.
+    display: Literal["mixed", "apart"] = "mixed"
 
 
 class IndexSettings(_Camel):

@@ -132,7 +132,8 @@ def test_entry_detail_info_and_all(api: Api) -> None:
             "INACTIVE": 0,
             "UNREACHABLE": 0,
             "INVALID": 0,
-        }
+        },
+        "kinds": {"fdp": 1, "dcat": 0},  # addition (TASKS 12.5)
     }
     assert [e["uuid"] for e in api.client.get("/index/entries/all").json()] == [uuid]
     assert api.client.get(f"/index/entries/{uuid}/events").status_code == 401

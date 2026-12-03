@@ -41,7 +41,7 @@ const form = reactive<SettingsForm>({
   expiry: { enabled: false, after: "PT2160H", hide: false },
   checkBeforeRegistering: "policy",
   benchmarks: { mode: "off", runner: null, interval: "PT168H", dailyCalls: 5000, pauseSeconds: 5 },
-  // DCAT sources (TASKS 12.4): carried through so a save keeps it; its control comes in 12.7.
+  // DCAT sources (TASKS 12.4, 12.5): what they keep and how they show.
   sources: { selection: "everything", display: "mixed" },
 });
 const errors = ref<Record<string, string>>({});
@@ -369,6 +369,47 @@ function fieldError(path: string): string | undefined {
             </div>
             <span class="help">{{ t("settings.benchmarkPauseHelp") }}</span>
           </div>
+        </fieldset>
+      </section>
+
+      <section class="card stack" aria-labelledby="sources-settings-h">
+        <h2 id="sources-settings-h">{{ t("settings.sources") }}</h2>
+        <p class="muted small">{{ t("settings.sourcesLead") }}</p>
+        <fieldset class="stack plain">
+          <legend class="label">{{ t("settings.sourceSelection") }}</legend>
+          <label
+            v-for="option in ['everything', 'filter'] as const"
+            :key="option"
+            class="check approval"
+          >
+            <input
+              v-model="form.sources.selection"
+              type="radio"
+              name="source-selection"
+              :value="option"
+            />
+            <span>
+              {{ t(`settings.sourceSelections.${option}`) }}
+              <span class="help muted small">{{
+                t(`settings.sourceSelectionsHelp.${option}`)
+              }}</span>
+            </span>
+          </label>
+        </fieldset>
+        <fieldset class="stack plain">
+          <legend class="label">{{ t("settings.sourceDisplay") }}</legend>
+          <label v-for="option in ['mixed', 'apart'] as const" :key="option" class="check approval">
+            <input
+              v-model="form.sources.display"
+              type="radio"
+              name="source-display"
+              :value="option"
+            />
+            <span>
+              {{ t(`settings.sourceDisplays.${option}`) }}
+              <span class="help muted small">{{ t(`settings.sourceDisplaysHelp.${option}`) }}</span>
+            </span>
+          </label>
         </fieldset>
       </section>
 

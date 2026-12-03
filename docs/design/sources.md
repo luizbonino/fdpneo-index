@@ -1,7 +1,7 @@
 # Sources beyond FDPs — design
 
-- Status: **decided for DCAT sources** (2026-12-03); 12.2 to 12.5 built
-  (§11). CKAN and Molgenis (§9) still proposed. Phase 12 in `TASKS.md`.
+- Status: **built** (2026-12-03): 12.1 to 12.8 (§11). CKAN without
+  `ckanext-dcat` and Molgenis (§9, 12.9) only on request. CKAN and Molgenis (§9) still proposed. Phase 12 in `TASKS.md`.
 - First draft: 2026-11-19, after FDPneo `docs/architecture/discovery.md`
   §1 and §2.
 - Context: PostgreSQL with `harvested_node` as the store, one graph per
@@ -322,3 +322,19 @@ Setting **Sources: how to show them**: `mixed` (the default) or `apart`.
   (PostgreSQL; light, dark and phone, no overflow or console errors). On
   SQLite, concurrent harvests and projection lose writes (one shared
   connection): local trials need PostgreSQL.
+
+**12.6 to 12.8 (2026-12-03).**
+
+- Metadata health: `fdpindex.findings.analyse(kind="dcat")` leaves out the
+  FDP specification's findings and lists them as `notApplicable`; the
+  rest applies. "Catalogue without datasets" is among them: a selection can
+  rightly leave a catalogue's datasets out.
+- Client: the Register page asks what is registered; a DCAT source's page
+  shows its kind and resource type, words it as a source (state help, its
+  resource, no last ping, "Search this source's metadata"), lets an
+  administrator give it rules of its own, and its harvests say what they
+  left out; Settings has a DCAT sources card. Tried on data.gov.ie with a
+  keyword and a text rule: 311 resources kept, 698 left out, 792 earlier
+  copies removed.
+- Guides: administering, data holders, user guide; the API, network
+  profile and configuration pages since 12.2.

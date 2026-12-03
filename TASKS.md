@@ -33,12 +33,12 @@ task are listed in the last column.
 | 9 Expert and machine access | Field prefixes, raw predicates, extension facets, cursors, DCAT/OpenSearch output, bounding box, approximate counts | 9/9 | – | – | ✅ Done | – |
 | 10 Optional engines and extras | Semantic search, "did you mean", saved queries, SPARQL grammar | 4/4 | – | – | ✅ Done | – |
 | 11 Conformance and republication | Profile validation, conformance reports, DCAT-AP republication, EHDS profile, MCP | 8/8 | – | 0 | ✅ Done | – |
-| 12 Sources beyond FDPs | Plain DCAT sources and loose DCAT records; selection and display settings; CKAN and Molgenis on request | 5/9 | – | 4 | 🟨 In progress | 12.6 to 12.9 |
+| 12 Sources beyond FDPs | Plain DCAT sources and loose DCAT records; selection and display settings; CKAN and Molgenis on request | 8/9 | – | 1 | ✅ Done but 12.9 | 12.9, on request only |
 | 13 Internationalisation | Every string translatable, locale switching, first translations, multilingual admin texts | 6/6 | – | – | ✅ Done | – |
 | 14 Documentation | Guides per audience (seekers, data holders, administrators, operators, integrators, agent builders), a docs site | 9/9 | – | – | ✅ Done | – |
 | 15 Statistics and provenance | A Statistics page with counts over time and maps; harvest provenance in PROV-O; metadata health and complete harvests | 14/14 | – | – | ✅ Done | – |
 | 16 Indexes of indexes | An index that indexes FDPs and other indexes; search everything or one index's FDPs | 2/8 | – | 6 | 🟨 In progress | 16.3 to 16.8 |
-| **Total** | | **148/158** | **–** | **10** | | |
+| **Total** | | **151/158** | **–** | **7** | | |
 
 ## Phase 0 — Foundations
 
@@ -219,9 +219,9 @@ Plain DCAT first: data portals, institutional catalogues and loose DCAT records,
 - [x] 12.3 The DCAT reader — *done: `fdpindex.dcat` (documents, gzip, Hydra and `Link` paging, split by subject, skolem IRIs, downward DCAT navigation, `source_document` for conditional requests and reuse, merging of restated resources, limits; `FDPINDEX_DCAT_DUMP_MAX_BYTES`, 50 MB); harvests, removals, stale resources and provenance as for FDPs. Refined on live sources (design note §11): a catalogue that is only context is not the root; no `*/*` in Accept and Turtle alone after a web page; sites by host. Tried on the EU data portal, data.gov.ie and data.gouv.fr*
 - [x] 12.4 Selection — *done: `fdpindex.selection`; setting `sources.selection` (`everything`, `filter`); the network profile's `sources.keep` and a source's `sourceKeep` option (migration 0024); applied per document while reading, so left-out datasets' links are not fetched; documents read under other rules are read again; `leftOut` per run and harvest. Tried on data.gouv.fr (design note §11)*
 - [x] 12.5 Display — *done: setting `sources.display` (`mixed`, `apart`); search `source` and `sourceKinds`, `kind` on hits; statistics and the feed follow the setting; the directory's Kind filter (`kind`, `kinds`) instead of a group a paged list cannot keep; Kind of source choice, DCAT badges and "Source" wording in the client, seven languages; the directory's name cell keeps its row border (design note §11)*
-- [ ] 12.6 Checks: metadata health for DCAT sources, not-applicable FDP findings, the network profile's scope
-- [ ] 12.7 Client: registering a DCAT source, its page, the settings, seven languages
-- [ ] 12.8 Documentation: administering, data holders, API
+- [x] 12.6 Checks — *done: DCAT sources get a metadata health report; the FDP specification's findings (`linked-only-in-dcat`, `not-linked-in-dcat`, `catalog-without-datasets`) are not computed and listed as `notApplicable`; DCAT's advice, failures, stops, reach and the profile's requirements below the FDP level apply; conformance and benchmarks as for FDPs*
+- [x] 12.7 Client — *done: the Register page's choice of kind (an FDP, or a DCAT catalogue or record), a DCAT source's page (its kind and resource type, "What this source keeps" for its own rules, what harvests left out, wording for a source), the DCAT sources card in Settings (what they keep, how they show), the health report's not-applicable note; seven languages; seen in a browser on data.gov.ie filtered by two rules (311 kept, 698 left out)*
+- [x] 12.8 Documentation — *done: administering (DCAT sources: adding, reading, what they keep and how they show, what they do not give; the settings table), data holders (publishing without an FDP), user guide (Kind of source, the badge), API (registration, `sourceKeep`, `source`, `kind`), network profiles (`sources.keep`), configuration (`FDPINDEX_DCAT_DUMP_MAX_BYTES`)*
 - [ ] 12.9 CKAN without `ckanext-dcat`, and Molgenis: only on request (CKAN with it is a DCAT source; Molgenis EMX2 is an FDP)
 
 ## Phase 13 — Internationalisation

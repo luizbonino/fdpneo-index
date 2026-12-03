@@ -3091,6 +3091,14 @@
             "title": "Levels",
             "type": "object"
           },
+          "notApplicable": {
+            "description": "Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notapplicable",
+            "type": "array"
+          },
           "notes": {
             "description": "DCAT's advice, which an FDP never promised: not counted in status",
             "items": {
@@ -3915,6 +3923,14 @@
             "description": "Pages per level, and other pages",
             "title": "Levels",
             "type": "object"
+          },
+          "notApplicable": {
+            "description": "Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notapplicable",
+            "type": "array"
           },
           "notes": {
             "description": "DCAT's advice, which an FDP never promised: not counted in status",

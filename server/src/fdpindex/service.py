@@ -1565,7 +1565,6 @@ class IndexService:
             for entry_id in await session.scalars(
                 select(IndexEntry.uuid).where(
                     IndexEntry.permit == EntryPermit.ACCEPTED,
-                    IndexEntry.kind == "fdp",  # DCAT sources: TASKS 12.6
                     has_pages,
                     ~has_health,
                 )
@@ -1584,9 +1583,6 @@ class IndexService:
                         MetadataHealth.computed_at < MetadataHealth.walk_finished_at,
                     ),
                     ~walking,
-                    MetadataHealth.entry_uuid.in_(
-                        select(IndexEntry.uuid).where(IndexEntry.kind == "fdp")
-                    ),
                 )
                 .order_by(MetadataHealth.walk_finished_at.desc().nulls_last())
                 .limit(batch + len(self._health_running))
@@ -1611,6 +1607,7 @@ class IndexService:
                 if entry is None or health is None:
                     return
                 client_url = entry.client_url
+                kind = entry.kind
                 origins = list(entry.harvest_origins or [])
                 walk = dict(health.walk or {})
             root = page_key(client_url)
@@ -1641,7 +1638,14 @@ class IndexService:
                 complete=walk.get("complete"),
             )
             report = await asyncio.to_thread(
-                lambda: analyse(client_url, pages, summary, origins=origins, expectations=expected)
+                lambda: analyse(
+                    client_url,
+                    pages,
+                    summary,
+                    origins=origins,
+                    expectations=expected,
+                    kind=kind,
+                )
             )
             async with self._session_factory() as session, session.begin():
                 health = await session.get(MetadataHealth, entry_id)

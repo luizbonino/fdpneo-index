@@ -569,3 +569,30 @@ def test_the_directory_tells_dcat_sources_from_fdps(
     assert [e["kind"] for e in only] == ["dcat"]
     fdps = search_api.client.get("/index/entries", params={"kind": "fdp"}).json()["content"]
     assert [e["kind"] for e in fdps] == ["fdp"]
+
+
+# --- checks (TASKS 12.6) -------------------------------------------------------------------
+
+
+async def test_a_dcat_source_has_a_health_report_without_the_fdp_findings(
+    services: Services, network: FakeNetwork
+) -> None:
+    network.serve(f"{P}/catalog.ttl", CATALOG)
+    network.serve(f"{P}/dataset/c", DATASET_C)
+    entry_id = await _register(services, f"{P}/catalog.ttl")
+    assert await services.index.schedule_health() == 1
+    await services.jobs.drain()
+    health = await services.index.metadata_health(entry_id)
+    assert health is not None and health.report is not None
+    report = health.report
+    assert report["notApplicable"] == [
+        "linked-only-in-dcat",
+        "not-linked-in-dcat",
+        "catalog-without-datasets",
+    ]
+    assert report["findings"] == []
+    assert report["reach"] == "distribution"
+    # DCAT's advice applies: dataset c has no distribution.
+    [note] = report["notes"]
+    assert (note["code"], note["examples"]) == ("dataset-without-distributions", [f"{P}/dataset/c"])
+    assert report["status"] == "fine"

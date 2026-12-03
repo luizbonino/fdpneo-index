@@ -432,6 +432,7 @@ async def get_entry_health(
     return MetadataHealthView.model_validate(
         {
             **health.report,
+            "not_applicable": health.report.get("notApplicable") or [],
             "computed_at": instant(health.computed_at),
             "harvested_at": instant(health.walk_finished_at),
             "stops": {

@@ -58,6 +58,13 @@ services or FDPs.
 
 ### Filters
 
+Some indexes also hold **DCAT sources**: data portals and catalogues that
+publish DCAT without being FAIR Data Points. Their results carry a
+**DCAT** badge, and **Kind of source** at the top of the filters shows all
+sources, FAIR Data Points only, or DCAT sources only, with counts. An index
+may show DCAT sources apart: then search shows FAIR Data Points until you
+pick DCAT sources there.
+
 The filters at the side count, for each value, how many results it would
 give. Ticking two values of one filter shows resources with either; ticks in
 different filters must all hold. Every active filter shows as a chip above

@@ -72,7 +72,12 @@ export interface EntryOptions {
   harvestPagesPerRun?: number | null;
   harvestPagesPerWalk?: number | null;
   harvestOrigins?: string[] | null;
+  /** A DCAT source's own rules of what to keep; null: the network profile's (TASKS 12.4). */
+  sourceKeep?: KeepRule[] | null;
 }
+
+/** One rule of what a DCAT source keeps (TASKS 12.4). */
+export type KeepRule = Schemas["KeepRule"];
 
 export type EntryState = "ACTIVE" | "INACTIVE" | "UNREACHABLE" | "INVALID" | "UNKNOWN";
 export const ENTRY_STATES: EntryState[] = [
@@ -93,6 +98,8 @@ export const WEBHOOK_EVENTS: WebhookEvent[] = [
   "WebhookPing",
   "EntryExpired",
 ];
+
+export type SourceKindName = "fdp" | "dcat";
 
 export interface EntryQuery {
   state?: string;
@@ -165,12 +172,18 @@ export const api = {
   startCheck: (clientUrl: string) =>
     request<Check>("/index/checks", { method: "POST", body: { clientUrl } }),
   check: (id: string) => request<Check>(`/index/checks/${id}`),
-  register: (clientUrl: string) =>
-    request<Registration>("/index/register", { method: "POST", body: { clientUrl } }),
-  createEntry: (clientUrl: string, permit?: Permit, options?: EntryOptions) =>
+  /** `kind`: "fdp", or "dcat" for a DCAT catalogue, dump or record (TASKS 12.7). */
+  register: (clientUrl: string, kind: SourceKindName = "fdp") =>
+    request<Registration>("/index/register", { method: "POST", body: { clientUrl, kind } }),
+  createEntry: (
+    clientUrl: string,
+    permit?: Permit,
+    options?: EntryOptions,
+    kind: SourceKindName = "fdp",
+  ) =>
     request<EntryDetail>("/index/entries", {
       method: "POST",
-      body: { clientUrl, permit, options },
+      body: { clientUrl, permit, options, kind },
     }),
   deleteEntry: (uuid: string) => request<void>(`/index/entries/${uuid}`, { method: "DELETE" }),
   events: (uuid: string, page = 0, size = 50) =>

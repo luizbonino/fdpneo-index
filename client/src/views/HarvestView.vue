@@ -78,6 +78,10 @@ const COUNTS = ["pagesRead", "added", "changed", "removed", "notModified", "fail
             <dt>{{ t(`harvests.counts.${key}`) }}</dt>
             <dd>{{ number(h[key]) }}</dd>
           </template>
+          <template v-if="h.leftOut">
+            <dt>{{ t("harvests.counts.leftOut") }}</dt>
+            <dd>{{ number(h.leftOut) }}</dd>
+          </template>
           <template v-if="h.failureReason">
             <dt>{{ t("harvests.failureReason") }}</dt>
             <dd>{{ h.failureReason }}</dd>

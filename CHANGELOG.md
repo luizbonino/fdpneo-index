@@ -109,6 +109,11 @@ The first release will contain:
   `sourceKinds` counts, the Kind of source choice and a DCAT badge in the
   client; the directory's Kind filter (`kind`, `kinds`); apart, statistics
   and the feed keep to FDPs.
+- **DCAT sources in the client and the guides** (TASKS 12.6 to 12.8):
+  registering one on the Register page, its page with its own rules and
+  what harvests left out, the DCAT sources settings card; metadata health
+  for DCAT sources without the FDP specification's checks; administering,
+  data holders' and user guides.
 - **What a parent index reads** (TASKS 16.2, indexes of indexes): `GET /`
   answers RDF when asked (`format` or an RDF type in `Accept`; JSON stays
   the default): the index as an `fdp-o:FAIRDataPointIndex`, and its

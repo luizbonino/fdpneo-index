@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useQuery } from "@tanstack/vue-query";
-import { api, type Permit } from "@/api";
+import { api, type KeepRule, type Permit } from "@/api";
 import { ApiError } from "@/api/client";
 import { session } from "@/auth/session";
 import { keys, useEntry, useInvalidateEntries, useServiceInfo } from "@/composables/queries";
@@ -16,6 +16,7 @@ import MetadataHealth from "@/components/health/MetadataHealth.vue";
 import CheckPanel from "@/components/health/CheckPanel.vue";
 import BenchmarkResults from "@/components/health/BenchmarkResults.vue";
 import HarvestHistory from "@/components/harvest/HarvestHistory.vue";
+import SourceRules from "@/components/harvest/SourceRules.vue";
 import ConformanceReport from "@/components/conformance/ConformanceReport.vue";
 import { absoluteTime, countryLabel, hostOf, relativeTime } from "@/utils/format";
 import { currentLocale } from "@/i18n";
@@ -33,6 +34,19 @@ const metadata = computed(() => detail.value?.currentMetadata?.metadata ?? {});
 const title = computed(
   () => metadata.value.title || (detail.value ? hostOf(detail.value.clientUrl) : ""),
 );
+/** A DCAT source's registered resource: Catalog, Dataset, … (TASKS 12.7). */
+const DCAT_TYPES = [
+  "Catalog",
+  "Dataset",
+  "DatasetSeries",
+  "DataService",
+  "Distribution",
+  "CatalogRecord",
+];
+const dcatType = computed(() => {
+  const type = (metadata.value as Record<string, string | undefined>).dcatType;
+  return type && DCAT_TYPES.includes(type) ? type : null;
+});
 const notFound = computed(
   () => entry.error.value instanceof ApiError && entry.error.value.status === 404,
 );
@@ -200,10 +214,25 @@ async function remove() {
             >
               {{ t("entry.expired") }}
             </span>
+            <span
+              v-if="detail.kind === 'dcat'"
+              class="chip neutral"
+              :title="t('sources.badgeHelp')"
+            >
+              {{
+                dcatType
+                  ? t("sources.badgeType", { type: t(`sources.types.${dcatType}`) })
+                  : t("sources.badge")
+              }}
+            </span>
             <span v-if="detail.options && !detail.options.harvest" class="chip info">
               {{ t("entry.options.directoryOnly") }}
             </span>
-            <span class="muted small">{{ t(`state.help.${detail.state}`) }}</span>
+            <span class="muted small">{{
+              detail.kind === "dcat" && ["ACTIVE", "INVALID"].includes(detail.state)
+                ? t(`sources.stateHelp.${detail.state}`)
+                : t(`state.help.${detail.state}`)
+            }}</span>
             <StatusHelp :permits="session.isAdmin" />
           </div>
           <p v-if="location" class="muted small">
@@ -319,6 +348,12 @@ async function remove() {
         </div>
       </section>
 
+      <SourceRules
+        v-if="session.isAdmin && detail.kind === 'dcat'"
+        :uuid="detail.uuid"
+        :rules="(detail.options?.sourceKeep as KeepRule[] | null | undefined) ?? null"
+      />
+
       <div class="grid">
         <section class="card">
           <h2>{{ t("entry.metadata") }}</h2>
@@ -340,7 +375,11 @@ async function remove() {
                 <dt>{{ t("entry.version") }}</dt>
                 <dd>{{ metadata.version }}</dd>
               </template>
-              <dt>{{ t("entry.repository") }}</dt>
+              <dt>
+                {{
+                  detail.kind === "dcat" ? t("sources.registeredResource") : t("entry.repository")
+                }}
+              </dt>
               <dd class="mono small">{{ detail.currentMetadata.repositoryUri }}</dd>
             </dl>
           </template>
@@ -349,10 +388,12 @@ async function remove() {
             <dd :title="absoluteTime(detail.registrationTime)">
               {{ relativeTime(detail.registrationTime) }}
             </dd>
-            <dt>{{ t("entry.lastPing") }}</dt>
-            <dd :title="absoluteTime(detail.modificationTime)">
-              {{ relativeTime(detail.modificationTime) }}
-            </dd>
+            <template v-if="detail.kind !== 'dcat'">
+              <dt>{{ t("entry.lastPing") }}</dt>
+              <dd :title="absoluteTime(detail.modificationTime)">
+                {{ relativeTime(detail.modificationTime) }}
+              </dd>
+            </template>
             <dt>{{ t("entry.lastRetrieval") }}</dt>
             <dd :title="absoluteTime(detail.lastRetrievalTime)">
               {{ relativeTime(detail.lastRetrievalTime) }}
@@ -416,7 +457,7 @@ async function remove() {
               class="btn primary"
               :to="{ name: 'search', query: { fdp: detail.uuid } }"
             >
-              {{ t("search.searchFdp") }}
+              {{ detail.kind === "dcat" ? t("sources.search") : t("search.searchFdp") }}
             </router-link>
             <button class="btn" :aria-expanded="showPreview" @click="showPreview = !showPreview">
               {{ showPreview ? t("entry.hidePreview") : t("entry.preview") }}
@@ -447,7 +488,11 @@ async function remove() {
         :uuid="detail.uuid"
         :client-url="detail.clientUrl"
       />
-      <section v-else-if="session.isAdmin" class="card stack" aria-labelledby="check-h">
+      <section
+        v-else-if="session.isAdmin && detail.kind !== 'dcat'"
+        class="card stack"
+        aria-labelledby="check-h"
+      >
         <h2 id="check-h">{{ t("check.title") }}</h2>
         <p class="muted small">{{ t("check.reviewHelp") }}</p>
         <CheckPanel :url="detail.clientUrl" />

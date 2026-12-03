@@ -98,6 +98,56 @@ harvested metadata. It leaves a group alone when its entries differ in
 approval or in an administrator's options (country, harvesting, interval),
 and says why under `conflicts`: decide those on the entries' pages.
 
+## DCAT sources
+
+Besides FAIR Data Points, an index can hold **DCAT sources**: a data
+portal's catalogue, a DCAT file (a dump, gzip too), a catalogue paged with
+Hydra, or a single DCAT record (a dataset, distribution, series, data
+service or catalogue). Whether a network wants them is its choice; they
+are off until someone adds one.
+
+**Adding one.** On the **Register** page choose *A DCAT catalogue or
+record*. An administrator's addition is accepted at once; a visitor's
+proposal always waits for an administrator, whatever the approval policy.
+The index reads the address straight away and says what it found: the
+resource it registered (a catalogue, a dataset …) and its title, or *No
+DCAT resource found*. A source has no ping: liveness checks read its
+address.
+
+**How it is read.** From the registered resource the index follows DCAT's
+own links **down**: a catalogue's datasets, services, catalogues and
+records; a dataset's distributions; a series' members; a distribution's
+access service. It never follows links up or sideways, so a single
+dataset brings its distributions, not its portal. A linked resource is
+fetched only when nothing read so far describes it, and only on the
+source's own site (or the other sites in its options). The harvest limits
+count resources, and the registered file may be up to
+`FDPINDEX_DCAT_DUMP_MAX_BYTES` (50 MB by default).
+
+**What it keeps.** Under **Settings › DCAT sources**:
+
+- *What they keep*: **Everything** (the default), or **What the rules
+  select**: a dataset is kept when one rule matches it (theme, keyword,
+  words in title or description, publisher, any property's values, or
+  everything below a catalogue), with its distributions. The rules are the
+  network profile's `sources.keep` ([Network profiles](network-profiles.md));
+  a source's page has **What this source keeps** to give it rules of its
+  own. Changes apply from each source's next harvest; harvests count what
+  was left out.
+- *How they show*: **With the FAIR Data Points** (the default): in search,
+  statistics and the feed, with a *Kind of source* filter and a DCAT badge;
+  or **Apart**: left out of those unless a visitor picks DCAT sources. The
+  directory has a *Kind* filter either way.
+
+**What a DCAT source does not give.** It is not a FAIR Data Point: no
+metadata record about each record, no navigation the FDP specification
+defines, no ping. Its metadata health leaves out the FDP specification's
+checks (shown as not applicable); DCAT's advice, failures, reach and the
+network profile's requirements below the FDP level apply. Portals are
+large and copy each other (an institution's dataset in its national portal,
+then in the European one): copies are grouped in search (*Group copies*),
+and a rule keeps a portal to what the network is about.
+
 ## Where FDPs are
 
 The Statistics page maps the FDPs by country. FDPs rarely say where they
@@ -151,6 +201,8 @@ linking to a search for its records.
 | | Hide expired FDPs from the public directory and the search | off |
 | Deny list | Regular expressions matched against the whole address | `localhost` |
 | Registration | Who may check an FDP before registering it | as the approval policy says |
+| DCAT sources | What they keep | everything |
+| | How they show | with the FAIR Data Points |
 | Network benchmarks | Runs | off |
 | | Another runner instance | none: the one each benchmark names |
 | | At most once per FDP every | 7 days |

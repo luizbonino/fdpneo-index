@@ -202,6 +202,18 @@ export const pt: Messages = {
     nowHelp:
       "Introduzir o endereço da raiz do FAIR Data Point. O índice regista-o, verifica-o de imediato e apresenta o resultado.",
     addressLabel: "Endereço do FDP",
+    kindLabel: "O que está a registar?",
+    kinds: {
+      fdp: "Um FAIR Data Point",
+      dcat: "Um catálogo ou registo DCAT",
+    },
+    kindHelp: {
+      fdp: "Um servidor que implementa a especificação FAIR Data Point. Também se pode anunciar por ping.",
+      dcat: "O catálogo de um portal de dados, um ficheiro DCAT (também gzip) ou o endereço de um único conjunto de dados, distribuição ou catálogo em RDF. O índice segue as ligações DCAT a partir daí para baixo. Um administrador aprova-o antes de ser recolhido.",
+    },
+    dcatAddressLabel: "Endereço do catálogo, ficheiro ou registo",
+    dcatNowHelp:
+      "Indique o endereço de um catálogo, ficheiro ou registo DCAT. O índice lê-o de imediato e diz-lhe o que encontrou; um administrador aprova-o antes de ser recolhido.",
     add: "Registar e verificar",
     checking: "A verificar…",
     added: "{url} adicionado; a verificar em segundo plano.",
@@ -271,6 +283,29 @@ export const pt: Messages = {
     benchmarksLead:
       "Executa os benchmarks que o perfil da rede indica sobre cada registo a que se aplicam, através do runner que cada benchmark indica (FAIR Champion). Cada chamada envia o endereço de um registo a esse serviço.",
     benchmarkMode: "Execuções",
+    sources: "Fontes DCAT",
+    sourcesLead:
+      "Portais de dados, catálogos e registos isolados que publicam DCAT sem serem FAIR Data Points. Os administradores adicionam-nos ou aprovam as propostas dos visitantes.",
+    sourceSelection: "O que guardam",
+    sourceSelections: {
+      everything: "Tudo",
+      filter: "O que as regras selecionam",
+    },
+    sourceSelectionsHelp: {
+      everything: "Cada conjunto de dados de uma fonte, até aos limites de recolha.",
+      filter:
+        "Conjuntos de dados a que uma regra corresponde: sources.keep do perfil de rede ou as regras próprias de uma fonte. As alterações aplicam-se a partir da próxima recolha de cada fonte.",
+    },
+    sourceDisplay: "Como aparecem",
+    sourceDisplays: {
+      mixed: "Com os FAIR Data Points",
+      apart: "À parte",
+    },
+    sourceDisplaysHelp: {
+      mixed:
+        "Na pesquisa, nas estatísticas e no feed, com um filtro por tipo de fonte e uma etiqueta.",
+      apart: "Fora da pesquisa, das estatísticas e do feed, a menos que um visitante as peça.",
+    },
     benchmarkModes: {
       off: "Desativadas",
       onRequest: "A pedido",
@@ -1075,6 +1110,8 @@ export const pt: Messages = {
       "O DCAT recomenda-as. A especificação FDP não as exige, por isso não contam contra o FDP.",
     withNote: "FDP com notas",
     failuresTitle: "Páginas que não foi possível ler",
+    notApplicable:
+      "Esta é uma fonte DCAT: as verificações face à especificação FDP (contentores LDP e as suas ligações, catálogos sem filhos) não se aplicam.",
     failures: {
       "not-found": "Não encontradas (404, 410)",
       "http-error": "Outros erros HTTP",
@@ -1225,12 +1262,66 @@ export const pt: Messages = {
       "Um registo deste FDP, pelo seu endereço; vazio: o próprio FDP. Passa à frente do trabalho agendado.",
     queued: "Nenhuma execução em fila | Uma execução em fila | {n} execuções em fila",
   },
+  sources: {
+    stateHelp: {
+      ACTIVE: "Respondeu numa verificação recente com um documento que descreve um recurso DCAT.",
+      INVALID: "Respondeu, mas sem nenhum recurso DCAT que o índice conseguisse ler.",
+    },
+    registeredResource: "Recurso registado",
+    search: "Pesquisar nos metadados desta fonte",
+    badge: "Fonte DCAT",
+    badgeType: "Fonte DCAT · {type}",
+    badgeHelp:
+      "Publicado como DCAT, não por um FAIR Data Point. O índice lê-o pelas ligações próprias do DCAT.",
+    types: {
+      Catalog: "catálogo",
+      Dataset: "conjunto de dados",
+      DatasetSeries: "série de conjuntos de dados",
+      DataService: "serviço de dados",
+      Distribution: "distribuição",
+      CatalogRecord: "registo de catálogo",
+    },
+    rules: {
+      title: "O que esta fonte guarda",
+      lead: "Quando o índice filtra as fontes DCAT, um conjunto de dados é guardado se uma regra corresponder; as suas distribuições vêm com ele. As regras aqui substituem as do perfil de rede para esta fonte, a partir da próxima recolha.",
+      notFiltering:
+        "O índice guarda tudo o que as fontes DCAT contêm (Definições › Fontes DCAT), por isso estas regras não são usadas agora.",
+      own: "Esta fonte tem regras próprias.",
+      profile: "Esta fonte usa as regras do perfil de rede.",
+      kind: "Regra",
+      kinds: {
+        theme: "Tema",
+        keyword: "Palavra-chave",
+        text: "Palavras do título ou da descrição",
+        publisher: "Editor",
+        catalog: "Abaixo de um catálogo",
+        property: "Qualquer propriedade",
+      },
+      property: "Propriedade",
+      values: "Valores, um por linha",
+      hints: {
+        theme: "http://publications.europa.eu/resource/authority/data-theme/HEAL",
+        keyword: "doença rara",
+        text: "doença rara",
+        publisher: "Um IRI ou um nome",
+        catalog: "https://portal.example.org/catalog/health",
+        property: "Um IRI, um CURIE ou texto",
+      },
+      remove: "Remover",
+      add: "Adicionar uma regra",
+      save: "Guardar regras",
+      useProfile: "Usar as do perfil de rede",
+      saved: "Regras guardadas; aplicam-se a partir da próxima recolha",
+    },
+  },
   harvests: {
     title: "Recolhas",
     lead: "Cada vez que o índice percorreu os metadados deste FDP: a proveniência pública das cópias que republica.",
     summary:
       "{read} páginas lidas, {changed} adicionadas, alteradas ou removidas, {failed} falhadas",
     runCount: "nenhuma passagem | uma passagem | {n} passagens",
+    leftOut:
+      "nada deixado de fora | um deixado de fora pela seleção | {n} deixados de fora pela seleção",
     newer: "Mais recentes",
     older: "Mais antigas",
     outcomes: {
@@ -1251,6 +1342,7 @@ export const pt: Messages = {
     started: "Iniciada",
     ended: "Terminada",
     counts: {
+      leftOut: "Deixados de fora pela seleção",
       pagesRead: "Páginas lidas",
       added: "Adicionadas",
       changed: "Alteradas",

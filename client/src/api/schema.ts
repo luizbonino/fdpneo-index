@@ -2737,6 +2737,11 @@ export interface components {
         [key: string]: number;
       };
       /**
+       * Notapplicable
+       * @description Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6)
+       */
+      notApplicable?: string[];
+      /**
        * Notes
        * @description DCAT's advice, which an FDP never promised: not counted in status
        */
@@ -3114,6 +3119,11 @@ export interface components {
       levels: {
         [key: string]: number;
       };
+      /**
+       * Notapplicable
+       * @description Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6)
+       */
+      notApplicable?: string[];
       /**
        * Notes
        * @description DCAT's advice, which an FDP never promised: not counted in status

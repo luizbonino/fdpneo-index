@@ -16,6 +16,12 @@ metadata-health, 3.2). The result says:
 * **stops**: where the index stopped by its own rules (other sites, the
   walk's page limit), which are not the FDP's fault.
 
+For a DCAT source (TASKS 12.6) the findings against the FDP specification
+(LDP containers and the links they stand for, catalogues without children)
+are not applicable and listed as such (``notApplicable``); DCAT's advice,
+failures, stops, reach and the network profile's requirements below the FDP
+level apply as they do to FDPs.
+
 Pages are read from their stored N-Triples with a line parser that keeps
 only the few predicates needed, so an FDP of 100,000 pages is analysed in
 seconds without building graphs.
@@ -293,9 +299,12 @@ def analyse(
     *,
     origins: Iterable[str] = (),
     expectations: Expectations | None = None,
+    kind: str = "fdp",
 ) -> dict[str, Any]:
     """The health report of one FDP from its stored pages and the last walk, with the
-    network profile's requirements when it has any (TASKS 15.9)."""
+    network profile's requirements when it has any (TASKS 15.9). ``kind`` ``dcat``: a
+    DCAT source, to which the FDP specification's findings do not apply (TASKS 12.6)."""
+    fdp = kind == "fdp"
     allowed = {_origin(client_url), *(_origin(o) for o in origins)}
     expected = expectations or Expectations()
     read: dict[str, Page] = {}
@@ -329,12 +338,13 @@ def analyse(
                     _key(target) == member_key and (relation is None or p == relation)
                     for p, target in page.links
                 )
-                if not has_link:
+                if not has_link and fdp:
                     found("not-linked-in-dcat", member)
         for predicate, target in page.links:
             target_key = _key(target)
             if (
-                predicate in DCAT_LINKS
+                fdp
+                and predicate in DCAT_LINKS
                 and target_key not in read
                 and target_key not in members
                 and target_key not in failed_keys
@@ -349,7 +359,8 @@ def analyse(
         }
         children.discard(key)
         if page.level == "catalog" and not children:
-            found("catalog-without-datasets", page.iri)
+            if fdp:
+                found("catalog-without-datasets", page.iri)
         elif (
             page.level == "dataset"
             and not any(p == _DCAT + "distribution" for p, _t in page.links)
@@ -410,6 +421,7 @@ def analyse(
             "atCeiling": walk.at_ceiling,
         },
         "complete": walk.complete,
+        "notApplicable": [] if fdp else list(FINDINGS),
     }
 
 

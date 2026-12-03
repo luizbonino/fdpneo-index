@@ -27,6 +27,33 @@ administrator accepted it. FDPs ping again from time to time (the Java FDP
 once a week); an FDP that stops pinging and cannot be reached is marked
 *unreachable*, and some indexes hide FDPs out of contact for months.
 
+### Without a FAIR Data Point
+
+An index may also take **plain DCAT**: a catalogue file or endpoint, or a
+single dataset's DCAT description, registered on the Register page as *A
+DCAT catalogue or record* and approved by an administrator. To be read
+well:
+
+- Serve RDF at the address: Turtle, RDF/XML, JSON-LD (with an inline
+  `@context`) or N-Triples; a `.ttl.gz` file is unpacked. If your server
+  negotiates content, make sure `Accept: text/turtle` gives RDF and not a
+  web page.
+- Link down with DCAT: `dcat:dataset` from the catalogue, `dcat:distribution`
+  from each dataset (`dcat:seriesMember`, `dcat:service`, `dcat:catalog`,
+  `dcat:accessService` as they apply). Describe the resources in the
+  document, or at their own URLs on your site: the index fetches a linked
+  resource only when nothing it read describes it.
+- Page a large catalogue with Hydra (`hydra:next` on the page) or a
+  `Link: <…>; rel="next"` header.
+- Give datasets IRIs, or at least a `dct:identifier`: a dataset written as
+  a blank node gets an identifier of the index's own, which changes when
+  its description does unless it has one.
+
+The index may keep only part of a large catalogue: what the network's rules
+select (its themes, keywords, publishers …). The FDP specification's checks
+do not apply to such a source; DCAT's advice and the network's requirements
+do.
+
 ## What the index harvests
 
 Once accepted, the index **harvests** the FDP: it reads the FDP's own

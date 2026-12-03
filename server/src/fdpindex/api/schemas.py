@@ -216,6 +216,12 @@ class HealthReportView(_Api):
     complete: bool | None = Field(
         description="The harvest read every page it found; null when not known"
     )
+    not_applicable: list[str] = Field(
+        default_factory=lambda: [],
+        serialization_alias="notApplicable",
+        description="Finding codes that do not apply: the FDP specification's, for a DCAT "
+        "source (TASKS 12.6)",
+    )
 
 
 class MetadataHealthView(HealthReportView):

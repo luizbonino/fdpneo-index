@@ -146,6 +146,10 @@ function requirement(item: HealthRequirement): string {
       </ul>
     </template>
 
+    <p v-if="report.notApplicable?.length" class="muted small">
+      {{ t("health.notApplicable") }}
+    </p>
+
     <template v-if="report.failures.length">
       <h3>{{ t("health.failuresTitle") }}</h3>
       <ul class="findings">

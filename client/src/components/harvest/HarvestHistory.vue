@@ -55,6 +55,9 @@ const total = computed(() => harvests.data.value?.total ?? 0);
           <template v-if="h.runs.length > 1">
             · {{ t("harvests.runCount", { n: h.runs.length }, h.runs.length) }}
           </template>
+          <template v-if="h.leftOut">
+            · {{ t("harvests.leftOut", { n: number(h.leftOut) }, h.leftOut) }}
+          </template>
         </span>
       </li>
     </ul>

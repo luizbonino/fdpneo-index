@@ -201,6 +201,18 @@ export const nl: Messages = {
     nowHelp:
       "Voer het adres in van de hoofdpagina (root) van het FAIR Data Point. De index registreert het, controleert het meteen en toont wat er is gevonden.",
     addressLabel: "FDP-adres",
+    kindLabel: "Wat registreert u?",
+    kinds: {
+      fdp: "Een FAIR Data Point",
+      dcat: "Een DCAT-catalogus of -record",
+    },
+    kindHelp: {
+      fdp: "Een server die de FAIR Data Point-specificatie implementeert. Die kan zich ook met een ping aanmelden.",
+      dcat: "De catalogus van een dataportaal, een DCAT-bestand (ook gzip), of het adres van één dataset, distributie of catalogus in RDF. De index volgt de DCAT-links ervan naar beneden. Een beheerder keurt hem goed voordat hij wordt geoogst.",
+    },
+    dcatAddressLabel: "Adres van de catalogus, het bestand of het record",
+    dcatNowHelp:
+      "Voer het adres in van een DCAT-catalogus, -bestand of los record. De index leest het meteen en vertelt wat hij vond; een beheerder keurt het goed voordat het wordt geoogst.",
     add: "Registreren en controleren",
     checking: "Bezig met controleren…",
     added: "{url} toegevoegd; wordt op de achtergrond gecontroleerd.",
@@ -271,6 +283,28 @@ export const nl: Messages = {
     benchmarksLead:
       "Voert de benchmarks uit die het netwerkprofiel noemt, op elk record waarop ze van toepassing zijn, via de runner die elke benchmark noemt (FAIR Champion). Elke aanroep stuurt het adres van één record naar die dienst.",
     benchmarkMode: "Uitvoering",
+    sources: "DCAT-bronnen",
+    sourcesLead:
+      "Dataportalen, catalogi en losse records die DCAT publiceren zonder een FAIR Data Point te zijn. Beheerders voegen ze toe of keuren voorstellen van bezoekers goed.",
+    sourceSelection: "Wat ze bewaren",
+    sourceSelections: {
+      everything: "Alles",
+      filter: "Wat de regels selecteren",
+    },
+    sourceSelectionsHelp: {
+      everything: "Elke dataset van een bron, tot aan de oogstlimieten.",
+      filter:
+        "Datasets waarop een regel past: sources.keep van het netwerkprofiel, of de eigen regels van een bron. Wijzigingen gelden vanaf de volgende oogst van elke bron.",
+    },
+    sourceDisplay: "Hoe ze worden getoond",
+    sourceDisplays: {
+      mixed: "Samen met de FAIR Data Points",
+      apart: "Apart",
+    },
+    sourceDisplaysHelp: {
+      mixed: "In zoeken, statistieken en de feed, met een filter op soort bron en een label.",
+      apart: "Niet in zoeken, statistieken en de feed, tenzij een bezoeker erom vraagt.",
+    },
     benchmarkModes: {
       off: "Uit",
       onRequest: "Op verzoek",
@@ -1076,6 +1110,8 @@ export const nl: Messages = {
       "DCAT raadt deze aan. De FDP-specificatie vraagt er niet om, dus ze tellen niet mee tegen de FDP.",
     withNote: "FDP’s met opmerkingen",
     failuresTitle: "Pagina’s die niet gelezen konden worden",
+    notApplicable:
+      "Dit is een DCAT-bron: de controles tegen de FDP-specificatie (LDP-containers en hun links, catalogi zonder onderdelen) zijn niet van toepassing.",
     failures: {
       "not-found": "Niet gevonden (404, 410)",
       "http-error": "Andere HTTP-fouten",
@@ -1227,12 +1263,65 @@ export const nl: Messages = {
     queued:
       "Geen uitvoering in de wachtrij | Eén uitvoering in de wachtrij | {n} uitvoeringen in de wachtrij",
   },
+  sources: {
+    stateHelp: {
+      ACTIVE: "Antwoordde bij een recente controle met een document dat een DCAT-bron beschrijft.",
+      INVALID: "Antwoordde, maar zonder DCAT-bron die de index kon lezen.",
+    },
+    registeredResource: "Geregistreerde bron",
+    search: "Metadata van deze bron doorzoeken",
+    badge: "DCAT-bron",
+    badgeType: "DCAT-bron · {type}",
+    badgeHelp:
+      "Gepubliceerd als DCAT, niet door een FAIR Data Point. De index leest het via de eigen links van DCAT.",
+    types: {
+      Catalog: "catalogus",
+      Dataset: "dataset",
+      DatasetSeries: "datasetreeks",
+      DataService: "datadienst",
+      Distribution: "distributie",
+      CatalogRecord: "catalogusrecord",
+    },
+    rules: {
+      title: "Wat deze bron bewaart",
+      lead: "Als de index DCAT-bronnen filtert, blijft een dataset bewaard als één regel overeenkomt; de distributies gaan mee. Regels hier vervangen die van het netwerkprofiel voor deze bron, vanaf de volgende oogst.",
+      notFiltering:
+        "De index bewaart alles wat DCAT-bronnen bevatten (Instellingen › DCAT-bronnen), dus deze regels worden nu niet gebruikt.",
+      own: "Deze bron heeft eigen regels.",
+      profile: "Deze bron gebruikt de regels van het netwerkprofiel.",
+      kind: "Regel",
+      kinds: {
+        theme: "Thema",
+        keyword: "Trefwoord",
+        text: "Woorden in titel of beschrijving",
+        publisher: "Uitgever",
+        catalog: "Onder een catalogus",
+        property: "Elke eigenschap",
+      },
+      property: "Eigenschap",
+      values: "Waarden, één per regel",
+      hints: {
+        theme: "http://publications.europa.eu/resource/authority/data-theme/HEAL",
+        keyword: "zeldzame ziekte",
+        text: "zeldzame ziekte",
+        publisher: "Een IRI of een naam",
+        catalog: "https://portal.example.org/catalog/health",
+        property: "Een IRI, een CURIE of tekst",
+      },
+      remove: "Verwijderen",
+      add: "Regel toevoegen",
+      save: "Regels opslaan",
+      useProfile: "Die van het netwerkprofiel gebruiken",
+      saved: "Regels opgeslagen; ze gelden vanaf de volgende oogst",
+    },
+  },
   harvests: {
     title: "Harvests",
     lead: "Elke keer dat de index de metadata van deze FDP doorliep: openbare herkomst van de kopieën die hij opnieuw publiceert.",
     summary:
       "{read} pagina’s gelezen, {changed} toegevoegd, gewijzigd of verwijderd, {failed} mislukt",
     runCount: "geen ronden | één ronde | {n} ronden",
+    leftOut: "niets weggelaten | één weggelaten door de selectie | {n} weggelaten door de selectie",
     newer: "Nieuwer",
     older: "Ouder",
     outcomes: {
@@ -1253,6 +1342,7 @@ export const nl: Messages = {
     started: "Begonnen",
     ended: "Geëindigd",
     counts: {
+      leftOut: "Weggelaten door de selectie",
       pagesRead: "Pagina’s gelezen",
       added: "Toegevoegd",
       changed: "Gewijzigd",

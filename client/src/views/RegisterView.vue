@@ -2,7 +2,7 @@
 import { computed, nextTick, ref } from "vue";
 import { useQuery } from "@tanstack/vue-query";
 import { useI18n } from "vue-i18n";
-import { api, type Permit } from "@/api";
+import { api, type Permit, type SourceKindName } from "@/api";
 import { ApiError } from "@/api/client";
 import { session } from "@/auth/session";
 import { useInvalidateEntries } from "@/composables/queries";
@@ -37,6 +37,8 @@ async function registerChecked(url: string) {
 }
 
 const address = ref("");
+/** What is registered (TASKS 12.7): an FDP, or a DCAT catalogue, dump or single record. */
+const kind = ref<SourceKindName>("fdp");
 const error = ref("");
 const adding = ref(false);
 
@@ -60,7 +62,7 @@ async function add() {
   const url = address.value.trim();
   try {
     if (session.isAdmin) {
-      const detail = await api.createEntry(url);
+      const detail = await api.createEntry(url, undefined, undefined, kind.value);
       outcome.value = {
         uuid: detail.uuid,
         clientUrl: detail.clientUrl,
@@ -72,7 +74,7 @@ async function add() {
         title: detail.currentMetadata?.metadata.title ?? null,
       };
     } else {
-      outcome.value = await api.register(url);
+      outcome.value = await api.register(url, kind.value);
     }
     address.value = "";
     toast(t("register.checked", { url }));
@@ -149,18 +151,38 @@ const verdict = computed(() => {
     <section id="add" class="card stack">
       <h2>{{ t("register.nowTitle") }}</h2>
       <p class="muted">
-        {{ session.isAdmin ? t("register.adminHelp") : t("register.nowHelp") }}
+        {{
+          kind === "dcat"
+            ? t("register.dcatNowHelp")
+            : session.isAdmin
+              ? t("register.adminHelp")
+              : t("register.nowHelp")
+        }}
       </p>
+      <fieldset class="kinds">
+        <legend>{{ t("register.kindLabel") }}</legend>
+        <label v-for="option in ['fdp', 'dcat'] as const" :key="option" class="kind">
+          <input v-model="kind" type="radio" name="register-kind" :value="option" />
+          <span>
+            <strong>{{ t(`register.kinds.${option}`) }}</strong>
+            <span class="muted small">{{ t(`register.kindHelp.${option}`) }}</span>
+          </span>
+        </label>
+      </fieldset>
       <form class="add" @submit.prevent="add">
         <div class="field">
-          <label for="fdp-address">{{ t("register.addressLabel") }}</label>
+          <label for="fdp-address">{{
+            kind === "dcat" ? t("register.dcatAddressLabel") : t("register.addressLabel")
+          }}</label>
           <input
             id="fdp-address"
             v-model="address"
             class="input"
             type="url"
             required
-            placeholder="https://fdp.example.org"
+            :placeholder="
+              kind === 'dcat' ? 'https://portal.example.org/catalog.ttl' : 'https://fdp.example.org'
+            "
             :aria-invalid="!!error"
             aria-describedby="fdp-address-error"
           />
@@ -199,6 +221,29 @@ const verdict = computed(() => {
   padding-left: 1.2em;
   display: grid;
   gap: 6px;
+}
+.kinds {
+  display: grid;
+  gap: var(--fair-space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.kinds legend {
+  margin-bottom: var(--fair-space-2);
+  font-weight: var(--fair-weight-semibold);
+}
+.kind {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--fair-space-2);
+}
+.kind > span {
+  display: grid;
+  gap: 2px;
+}
+.kind input {
+  margin-top: 4px;
 }
 .add {
   display: flex;

@@ -196,6 +196,18 @@ export const en = {
     nowHelp:
       "Enter the address of your FAIR Data Point's root. The index registers it and checks it straight away, and tells you what it found.",
     addressLabel: "FDP address",
+    kindLabel: "What are you registering?",
+    kinds: {
+      fdp: "A FAIR Data Point",
+      dcat: "A DCAT catalogue or record",
+    },
+    kindHelp: {
+      fdp: "A server that implements the FAIR Data Point specification. It can also announce itself by ping.",
+      dcat: "A data portal's catalogue, a DCAT file (gzip too), or the address of a single dataset, distribution or catalogue in RDF. The index follows DCAT's links down from it. An administrator approves it before it is harvested.",
+    },
+    dcatAddressLabel: "Address of the catalogue, file or record",
+    dcatNowHelp:
+      "Enter the address of a DCAT catalogue, file or single record. The index reads it straight away and tells you what it found; an administrator approves it before it is harvested.",
     add: "Register and check",
     checking: "Checking…",
     added: "Added {url}; checking it in the background.",
@@ -262,6 +274,28 @@ export const en = {
     benchmarksLead:
       "Runs the benchmarks the network profile names on every record they apply to, through the runner each benchmark names (FAIR Champion). Each call sends one record’s address to that service.",
     benchmarkMode: "Runs",
+    sources: "DCAT sources",
+    sourcesLead:
+      "Data portals, catalogues and single records that publish DCAT without being FAIR Data Points. Administrators add them, or approve visitors' proposals.",
+    sourceSelection: "What they keep",
+    sourceSelections: {
+      everything: "Everything",
+      filter: "What the rules select",
+    },
+    sourceSelectionsHelp: {
+      everything: "Every dataset a source holds, up to the harvest limits.",
+      filter:
+        "Datasets that a rule matches: the network profile's sources.keep, or a source's own rules. Changes apply from each source's next harvest.",
+    },
+    sourceDisplay: "How they show",
+    sourceDisplays: {
+      mixed: "With the FAIR Data Points",
+      apart: "Apart",
+    },
+    sourceDisplaysHelp: {
+      mixed: "In search, statistics and the feed, with a filter on the kind of source and a badge.",
+      apart: "Left out of search, statistics and the feed unless a visitor asks for them.",
+    },
     benchmarkModes: {
       off: "Off",
       onRequest: "On request",
@@ -1054,6 +1088,8 @@ export const en = {
       "DCAT recommends these. The FDP specification does not ask for them, so they do not count against the FDP.",
     withNote: "FDPs with notes",
     failuresTitle: "Pages that could not be read",
+    notApplicable:
+      "This is a DCAT source: the checks against the FDP specification (LDP containers and their links, catalogues without children) do not apply.",
     failures: {
       "not-found": "Not found (404, 410)",
       "http-error": "Other HTTP errors",
@@ -1204,11 +1240,64 @@ export const en = {
       "A record of this FDP, by its address; empty: the FDP itself. It goes before scheduled work.",
     queued: "No run queued | One run queued | {n} runs queued",
   },
+  sources: {
+    stateHelp: {
+      ACTIVE: "Answered with a document that describes a DCAT resource at a recent check.",
+      INVALID: "Answered, but with no DCAT resource the index could read.",
+    },
+    registeredResource: "Registered resource",
+    search: "Search this source's metadata",
+    badge: "DCAT source",
+    badgeType: "DCAT source · {type}",
+    badgeHelp:
+      "Published as DCAT, not by a FAIR Data Point. The index reads it through DCAT's own links.",
+    types: {
+      Catalog: "catalogue",
+      Dataset: "dataset",
+      DatasetSeries: "dataset series",
+      DataService: "data service",
+      Distribution: "distribution",
+      CatalogRecord: "catalogue record",
+    },
+    rules: {
+      title: "What this source keeps",
+      lead: "When the index filters DCAT sources, a dataset is kept when one rule matches; its distributions come with it. Rules here replace the network profile's for this source, from its next harvest.",
+      notFiltering:
+        "The index keeps everything DCAT sources hold (Settings › DCAT sources), so these rules are not used now.",
+      own: "This source has rules of its own.",
+      profile: "This source uses the network profile's rules.",
+      kind: "Rule",
+      kinds: {
+        theme: "Theme",
+        keyword: "Keyword",
+        text: "Words in title or description",
+        publisher: "Publisher",
+        catalog: "Below a catalogue",
+        property: "Any property",
+      },
+      property: "Property",
+      values: "Values, one per line",
+      hints: {
+        theme: "http://publications.europa.eu/resource/authority/data-theme/HEAL",
+        keyword: "rare disease",
+        text: "rare disease",
+        publisher: "An IRI, or a name",
+        catalog: "https://portal.example.org/catalog/health",
+        property: "An IRI, a CURIE or text",
+      },
+      remove: "Remove",
+      add: "Add a rule",
+      save: "Save rules",
+      useProfile: "Use the network profile's",
+      saved: "Rules saved; they apply from the next harvest",
+    },
+  },
   harvests: {
     title: "Harvests",
     lead: "Each time the index walked this FDP’s metadata: public provenance of the copies it republishes.",
     summary: "{read} pages read, {changed} added, changed or removed, {failed} failed",
     runCount: "no runs | one run | {n} runs",
+    leftOut: "none left out | one left out by the selection | {n} left out by the selection",
     newer: "Newer",
     older: "Older",
     outcomes: {
@@ -1229,6 +1318,7 @@ export const en = {
     started: "Started",
     ended: "Ended",
     counts: {
+      leftOut: "Left out by the selection",
       pagesRead: "Pages read",
       added: "Added",
       changed: "Changed",

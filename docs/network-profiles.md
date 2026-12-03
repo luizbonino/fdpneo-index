@@ -43,6 +43,16 @@ shapes:                        # SHACL every record is checked against
 
 benchmarks:                    # the network's own tests, run outside the index
   - https://example.org/benchmark/onboarding.ttl
+
+sources:                       # what DCAT sources keep, when the index filters them
+  keep:                        # a dataset is kept when one rule matches
+    - theme: [http://publications.europa.eu/resource/authority/data-theme/HEAL]
+    - keyword: [rare disease]  # whole words, any case
+    - text: [rare disease]     # in titles and descriptions
+    - property: dct:subject    # any property, its values IRIs or text
+      values: [http://www.orpha.net/ORDO/Orphanet_C001]
+    - publisher: [https://ror.org/05xvt9f17]
+    - catalog: [https://portal.example.org/catalog/health]   # all below these
 ```
 
 Every part is optional. Properties and classes are CURIEs with a prefix the
@@ -60,6 +70,7 @@ with the reason. The JSON Schema is at `GET /index/network-profile/schema`.
 | `levels.types` | Which records count as each level, in the health report and its reach |
 | `shapes` | A conformance check of its own, **This network's rules**, required of every record. The documents are fetched under the index's outbound rules and kept for a day |
 | `benchmarks` | Listed on the Expectations page; run through their runner (FAIR Champion) when an administrator switches runs on ([Administering](administering.md#the-networks-benchmarks)) |
+| `sources.keep` | What a DCAT source (a data portal, a catalogue, a single DCAT record) keeps when the setting `sources.selection` is `filter`: a dataset or series is kept when one rule matches, its distributions with it, and a catalogue when something below it is kept. A source can have rules of its own, which replace these. With `everything` (the default) the rules are not used |
 
 ## Setting it
 

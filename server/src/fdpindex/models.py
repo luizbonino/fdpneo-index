@@ -137,6 +137,8 @@ class IndexEntry(Base):
     kind: Mapped[str] = mapped_column(
         String(8), nullable=False, default="fdp", server_default="fdp"
     )
+    # A DCAT source's own rules of what to keep (TASKS 12.4); null: the network profile's.
+    source_keep: Mapped[list[dict[str, Any]] | None] = mapped_column(JsonType, nullable=True)
 
     __table_args__ = (
         Index("ix_index_entry_state_permit", "state", "permit"),
@@ -249,6 +251,8 @@ class SourceDocument(Base):
     resources: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     links: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
     next_pages: Mapped[list[str]] = mapped_column(JsonType, nullable=False, default=list)
+    # The key of the selection it was read with (TASKS 12.4): other rules read it again.
+    selection: Mapped[str | None] = mapped_column(String(32), nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(AwareDateTime(), nullable=False, default=utcnow)
 
     __table_args__ = (UniqueConstraint("entry_uuid", "url", name="uq_source_document_entry_url"),)

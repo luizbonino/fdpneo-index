@@ -334,3 +334,163 @@ def test_a_visitor_proposes_a_source_and_an_administrator_approves_it(
     assert (directory, DCAT.catalog, URIRef(f"{P}/catalog")) in graph
     assert (URIRef(f"{P}/catalog"), RDF.type, DCAT.Catalog) in graph
     assert list(graph.objects(directory, DCAT.service)) == []
+
+
+# --- selection (TASKS 12.4) ----------------------------------------------------------------
+
+HEAL = "http://publications.europa.eu/resource/authority/data-theme/HEAL"
+SELECTIVE = f"""{PREFIXES}
+<{P}/catalog> a dcat:Catalog ; dct:title "Portal" ;
+    dcat:dataset <{P}/dataset/health> , <{P}/dataset/roads> , <{P}/dataset/rare> ,
+        <{P}/dataset/linked> .
+<{P}/dataset/health> a dcat:Dataset ; dct:title "Hospital beds" ;
+    dcat:theme <{HEAL}> ;
+    dcat:distribution <{P}/dist/health1> , <{P}/dist/health2> .
+<{P}/dist/health1> a dcat:Distribution ; dcat:accessURL <https://files.example.org/h.csv> .
+<{P}/dataset/roads> a dcat:Dataset ; dct:title "Road works" ;
+    dcat:keyword "roads" ;
+    dcat:distribution <{P}/dist/roads1> , <{P}/dist/roads2> .
+<{P}/dist/roads1> a dcat:Distribution ; dcat:accessURL <https://files.example.org/r.csv> .
+<{P}/dataset/rare> a dcat:Dataset ; dct:title "Registry" ;
+    dct:description "Patients with a Rare Disease in the region." .
+"""
+LINKED = f"""{PREFIXES}
+<{P}/dataset/linked> a dcat:Dataset ; dct:title "Linked one" ; dcat:keyword "Rare diseases" .
+"""
+HEALTH2 = f'{PREFIXES} <{P}/dist/health2> a dcat:Distribution ; dct:title "H2" .'
+
+
+def _selection(*rules: dict[str, Any], prefixes: dict[str, str] | None = None) -> Any:
+    from fdpindex.network import NetworkProfile
+    from fdpindex.selection import KeepRule, build
+
+    profile = NetworkProfile(prefixes=prefixes or {})
+    return build([KeepRule.model_validate(r) for r in rules], profile.expand)
+
+
+def test_rules_match_datasets() -> None:
+    graph = _graph(SELECTIVE, P)
+
+    def kept(selection: Any, iri: str) -> bool:
+        return selection.keeps(graph, URIRef(iri), below_catalog=False)
+
+    theme = _selection({"theme": [HEAL]})
+    assert kept(theme, f"{P}/dataset/health") and not kept(theme, f"{P}/dataset/roads")
+    # Whole words, any case, in titles and descriptions.
+    text = _selection({"text": ["rare disease"]})
+    assert kept(text, f"{P}/dataset/rare") and not kept(text, f"{P}/dataset/health")
+    assert not kept(_selection({"text": ["rare dis"]}), f"{P}/dataset/rare")
+    keyword = _selection({"keyword": ["ROADS"]})
+    assert kept(keyword, f"{P}/dataset/roads")
+    # Any property, with CURIEs from the profile's prefixes; one rule of several suffices.
+    either = _selection(
+        {"property": "dcat:theme", "values": ["eu-theme:HEAL"]},
+        {"keyword": ["roads"]},
+        prefixes={"eu-theme": "http://publications.europa.eu/resource/authority/data-theme/"},
+    )
+    assert kept(either, f"{P}/dataset/health") and kept(either, f"{P}/dataset/roads")
+    assert not kept(either, f"{P}/dataset/rare")
+    assert _selection() is None  # no rules: everything
+
+
+def test_rules_are_checked() -> None:
+    from pydantic import ValidationError
+
+    from fdpindex.network import ProfileError, parse
+    from fdpindex.selection import KeepRule
+
+    for bad in ({"theme": [HEAL], "keyword": ["x"]}, {"property": "dct:subject"}, {"text": []}, {}):
+        with pytest.raises(ValidationError):
+            KeepRule.model_validate(bad)
+    with pytest.raises(ProfileError):
+        parse("profile: 1\nsources:\n  keep:\n    - theme: [nope:HEAL]\n")
+    assert parse("profile: 1\nsources:\n  keep:\n    - keyword: [rare]\n").sources.keep
+
+
+def test_a_document_keeps_what_the_rules_select() -> None:
+    from fdpindex.dcat import select
+
+    url = f"{P}/catalog.ttl"
+    document = read_document(_graph(SELECTIVE, url), url, registered=True, page=False)
+    selected = select(document, _selection({"theme": [HEAL]}), registered=True)
+    # The health dataset, its described distribution, and the catalogue above it.
+    assert set(selected.kept) == {f"{P}/catalog", f"{P}/dataset/health", f"{P}/dist/health1"}
+    assert selected.left_out == 3  # roads, its distribution, rare
+    # Links: from the catalogue (to be judged where they are read), and a kept
+    # dataset's distribution, which comes with it; not those of left-out datasets.
+    assert set(selected.links) == {f"{P}/dataset/linked", f"keep {P}/dist/health2"}
+
+
+async def _filter(services: Services, *rules: dict[str, Any]) -> None:
+    from fdpindex.network import NetworkProfile
+    from fdpindex.selection import KeepRule, SourceRules
+
+    settings = await services.settings.get()
+    settings.sources.selection = "filter"
+    await services.settings.update(settings)
+    profile = NetworkProfile(sources=SourceRules(keep=[KeepRule.model_validate(r) for r in rules]))
+
+    async def current() -> NetworkProfile:
+        return profile
+
+    services.index.network_profile = current
+
+
+async def test_a_filtered_source_keeps_what_matches_and_counts_the_rest(
+    services: Services, network: FakeNetwork
+) -> None:
+    network.serve(f"{P}/catalog.ttl", SELECTIVE)
+    network.etags[f"{P}/catalog.ttl"] = '"v1"'
+    network.serve(f"{P}/dataset/linked", LINKED)
+    network.serve(f"{P}/dist/health2", HEALTH2)
+    await _filter(services, {"theme": [HEAL]}, {"keyword": ["rare diseases"]})
+    entry_id = await _register(services, f"{P}/catalog.ttl")
+    assert set(await _nodes(services, entry_id)) == {
+        f"{P}/catalog",
+        f"{P}/dataset/health",
+        f"{P}/dist/health1",
+        f"{P}/dist/health2",
+        f"{P}/dataset/linked",
+    }
+    [record] = await _records(services)
+    assert (record.outcome, record.runs[0]["leftOut"]) == ("complete", 3)
+
+    # Everything again: the document is read anew although it did not change.
+    settings = await services.settings.get()
+    settings.sources.selection = "everything"
+    await services.settings.update(settings)
+    await services.index.harvest_entry(entry_id)
+    await services.jobs.drain()
+    assert len(await _nodes(services, entry_id)) == 8
+
+
+async def test_a_loose_record_left_out_keeps_its_entry(
+    services: Services, network: FakeNetwork
+) -> None:
+    network.serve(f"{P}/dataset/linked", LINKED)
+    await _filter(services, {"theme": [HEAL]})
+    entry_id = await _register(services, f"{P}/dataset/linked")
+    assert await _nodes(services, entry_id) == {}
+    [record] = await _records(services)
+    assert (record.outcome, record.pages_read, record.runs[0]["leftOut"]) == ("complete", 0, 1)
+
+
+def test_a_source_has_rules_of_its_own(api: Api, network: FakeNetwork) -> None:  # noqa: F811
+    network.serve(f"{P}/catalog.ttl", SELECTIVE)
+    created = api.client.post(
+        "/index/entries",
+        # Directory only: no harvest runs beside the requests (one shared SQLite connection).
+        json={"clientUrl": f"{P}/catalog.ttl", "kind": "dcat", "options": {"harvest": False}},
+        headers=ADMIN,
+    ).json()
+    url = f"/index/entries/{created['uuid']}"
+    rules = [{"keyword": ["roads"]}]
+    response = api.client.put(url, json={"options": {"sourceKeep": rules}}, headers=ADMIN)
+    assert response.status_code == 200, response.text
+    assert response.json()["options"]["sourceKeep"] == rules
+    bad = api.client.put(
+        url, json={"options": {"sourceKeep": [{"theme": ["nope:HEAL"]}]}}, headers=ADMIN
+    )
+    assert bad.status_code == 400 and "unknown prefix" in bad.json()["message"]
+    cleared = api.client.put(url, json={"options": {"sourceKeep": None}}, headers=ADMIN)
+    assert cleared.json()["options"]["sourceKeep"] is None

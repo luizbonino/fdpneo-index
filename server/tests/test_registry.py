@@ -269,6 +269,7 @@ def test_registration_and_options_over_http(api: Api) -> None:
         "harvestPagesPerWalk": 100_000,
         "harvestBudgetSet": False,
         "harvestOrigins": [],
+        "sourceKeep": None,
     }
     assert updated.json()["permit"] == "ACCEPTED"  # unchanged without permit
     short = {"options": {"harvestInterval": "PT5M"}}

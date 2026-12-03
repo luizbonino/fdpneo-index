@@ -145,6 +145,20 @@ The index reads the document at once and says what it found (`state`,
 whatever the approval policy. Entries carry `kind` in `/index/entries` and
 on each entry.
 
+When the index filters DCAT sources (setting `sources.selection`:
+`filter`), a source keeps what the network profile's `sources.keep` rules
+match. An administrator can give a source rules of its own, which replace
+them from its next harvest, with `PUT /index/entries/{uuid}` (`null`
+returns to the profile's):
+
+```json
+{"options": {"sourceKeep": [{"theme": ["http://publications.europa.eu/resource/authority/data-theme/HEAL"]},
+                            {"text": ["rare disease"]}]}}
+```
+
+Harvests count what the selection left out (`leftOut`, per harvest and per
+run).
+
 ## The index itself
 
 `GET /` answers JSON by default: the index's name, version, and the

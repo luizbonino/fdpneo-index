@@ -13,7 +13,9 @@ serves), so every network states its requirements the same way:
 * ``shapes``: SHACL documents, checked as a required conformance check;
 * ``benchmarks``: FAIR Testing Resources benchmarks, the network's own
   verdict, run outside the index (TASKS 15.10);
-* ``prefixes``: CURIE prefixes beyond the common ones.
+* ``prefixes``: CURIE prefixes beyond the common ones;
+* ``sources``: what a DCAT source keeps when the index filters
+  (``sources.keep``, TASKS 12.4, ``fdpindex.selection``).
 
 The generic profile, the default, expects nothing beyond the FDP
 specification: the index does not impose a level an FDP never promised. An
@@ -41,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from fdpindex.db import utcnow
 from fdpindex.models import IndexSettingsRow
+from fdpindex.selection import SourceRules, build
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -147,6 +150,10 @@ class NetworkProfile(_Model):
         max_length=10,
         description="FAIR Testing Resources benchmarks, run outside the index (TASKS 15.10)",
     )
+    sources: SourceRules = Field(
+        default_factory=SourceRules,
+        description="What DCAT sources keep when the index filters them (TASKS 12.4)",
+    )
 
     @field_validator("shapes", "benchmarks")
     @classmethod
@@ -165,6 +172,7 @@ class NetworkProfile(_Model):
         for values in self.vocabularies.values():
             for value in values:
                 _web(value)
+        build(self.sources.keep, self.expand)  # the rules' CURIEs resolve too
         return self
 
     def expand(self, term: str) -> str:

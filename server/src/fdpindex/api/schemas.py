@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from fdpindex.models import EntryPermit, Event, IndexEntry, Webhook, WebhookEvent
+from fdpindex.selection import MAX_RULES, KeepRule
 
 
 def instant(moment: datetime | None) -> str | None:
@@ -362,6 +363,12 @@ class EntryOptionsView(_Api):
         serialization_alias="harvestOrigins",
         description="Other sites the harvest may read for this FDP",
     )
+    source_keep: list[dict[str, Any]] | None = Field(
+        default=None,
+        serialization_alias="sourceKeep",
+        description="A DCAT source's own rules of what to keep (TASKS 12.4); null: the "
+        "network profile's",
+    )
 
 
 MAX_HARVEST_ORIGINS = 10
@@ -386,6 +393,11 @@ class EntryOptionsRequest(BaseModel):
     )
     harvest_origins: list[str] | None = Field(
         default=None, alias="harvestOrigins", max_length=MAX_HARVEST_ORIGINS
+    )
+    # TASKS 12.4: a DCAT source's own rules of what to keep; null or [] returns to the
+    # network profile's.
+    source_keep: list[KeepRule] | None = Field(
+        default=None, alias="sourceKeep", max_length=MAX_RULES
     )
 
     @field_validator("harvest_origins")

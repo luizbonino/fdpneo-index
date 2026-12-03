@@ -100,6 +100,10 @@ The first release will contain:
   relations, downward only, splits documents into their resources, and
   harvests it like an FDP. Proposed by anyone, approved by an
   administrator. `FDPINDEX_DCAT_DUMP_MAX_BYTES` (50 MB). Migration 0023.
+- **What DCAT sources keep** (TASKS 12.4): setting `sources.selection`,
+  `everything` or `filter`; rules in the network profile's `sources.keep`
+  (theme, keyword, text, publisher, any property, catalogue) or a source's
+  own (`sourceKeep`); harvests count what was left out. Migration 0024.
 - **What a parent index reads** (TASKS 16.2, indexes of indexes): `GET /`
   answers RDF when asked (`format` or an RDF type in `Accept`; JSON stays
   the default): the index as an `fdp-o:FAIRDataPointIndex`, and its

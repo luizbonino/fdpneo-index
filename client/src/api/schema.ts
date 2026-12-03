@@ -2061,6 +2061,8 @@ export interface components {
       harvestPagesPerRun?: number | null;
       /** Harvestpagesperwalk */
       harvestPagesPerWalk?: number | null;
+      /** Sourcekeep */
+      sourceKeep?: components["schemas"]["KeepRule"][] | null;
     };
     /**
      * EntryOptionsView
@@ -2102,6 +2104,15 @@ export interface components {
        * @description Pages one harvest reads over all its runs, at most
        */
       harvestPagesPerWalk: number;
+      /**
+       * Sourcekeep
+       * @description A DCAT source's own rules of what to keep (TASKS 12.4); null: the network profile's
+       */
+      sourceKeep?:
+        | {
+            [key: string]: unknown;
+          }[]
+        | null;
     };
     /**
      * EntryPageView
@@ -2498,6 +2509,12 @@ export interface components {
       endedAt: string | null;
       /** Failed */
       failed: number;
+      /**
+       * Leftout
+       * @description Left out by a DCAT source's selection
+       * @default 0
+       */
+      leftOut: number;
       /** Notmodified */
       notModified: number;
       /** Pagesread */
@@ -2537,6 +2554,12 @@ export interface components {
        * @description The harvest's IRI, this resource's URL
        */
       iri: string;
+      /**
+       * Leftout
+       * @description Resources a DCAT source's selection left out (TASKS 12.4)
+       * @default 0
+       */
+      leftOut: number;
       /** Notmodified */
       notModified: number;
       /**
@@ -2934,6 +2957,7 @@ export interface components {
       healthCheck?: components["schemas"]["HealthCheckSettings-Input"];
       ping: components["schemas"]["PingSettings-Input"];
       retrieval: components["schemas"]["RetrievalSettings-Input"];
+      sources?: components["schemas"]["SourceSettings-Input"];
       /**
        * Verifiedpermit
        * @default false
@@ -2957,11 +2981,32 @@ export interface components {
       isDefault: boolean;
       ping: components["schemas"]["PingSettings-Output"];
       retrieval: components["schemas"]["RetrievalSettings-Output"];
+      sources: components["schemas"]["SourceSettings-Output"];
       /**
        * Verifiedpermit
        * @default false
        */
       verifiedPermit: boolean;
+    };
+    /**
+     * KeepRule
+     * @description One rule: exactly one of its kinds; ``property`` comes with ``values``.
+     */
+    KeepRule: {
+      /** Catalog */
+      catalog?: string[] | null;
+      /** Keyword */
+      keyword?: string[] | null;
+      /** Property */
+      property?: string | null;
+      /** Publisher */
+      publisher?: string[] | null;
+      /** Text */
+      text?: string[] | null;
+      /** Theme */
+      theme?: string[] | null;
+      /** Values */
+      values?: string[] | null;
     };
     /** KindShare */
     KindShare: {
@@ -3231,6 +3276,8 @@ export interface components {
        * @description SHACL documents every record is checked against (as the check 'network')
        */
       shapes?: string[];
+      /** @description What DCAT sources keep when the index filters them (TASKS 12.4) */
+      sources?: components["schemas"]["SourceRules"];
       /**
        * Vocabularies
        * @description Per property, the IRI prefixes its values must start with
@@ -3918,6 +3965,45 @@ export interface components {
       } | null;
       /** Version */
       version: string;
+    };
+    /**
+     * SourceRules
+     * @description The network profile's ``sources`` section.
+     */
+    SourceRules: {
+      /**
+       * Keep
+       * @description What a DCAT source keeps when the index filters (TASKS 12.4): a dataset is kept when one rule matches
+       */
+      keep?: components["schemas"]["KeepRule"][];
+    };
+    /**
+     * SourceSettings
+     * @description DCAT sources (TASKS 12.4, design note sources §6): ``selection`` is ``everything``
+     *     a source holds, or ``filter``: what the network profile's rules, or a source's own,
+     *     keep. A change applies from each source's next harvest.
+     */
+    "SourceSettings-Input": {
+      /**
+       * Selection
+       * @default everything
+       * @enum {string}
+       */
+      selection: "everything" | "filter";
+    };
+    /**
+     * SourceSettings
+     * @description DCAT sources (TASKS 12.4, design note sources §6): ``selection`` is ``everything``
+     *     a source holds, or ``filter``: what the network profile's rules, or a source's own,
+     *     keep. A change applies from each source's next harvest.
+     */
+    "SourceSettings-Output": {
+      /**
+       * Selection
+       * @default everything
+       * @enum {string}
+       */
+      selection: "everything" | "filter";
     };
     /** Statistics */
     Statistics: {

@@ -47,6 +47,9 @@ class HarvestRecordRunView(_Camel):
     removed: int
     not_modified: int = Field(alias="notModified")
     failed: int
+    left_out: int = Field(
+        default=0, alias="leftOut", description="Left out by a DCAT source's selection"
+    )
 
 
 class HarvestRecordView(_Camel):
@@ -66,6 +69,11 @@ class HarvestRecordView(_Camel):
     failed: int
     at_ceiling: bool = Field(alias="atCeiling", description="Stopped at the page limit")
     failure_reason: str | None = Field(alias="failureReason")
+    left_out: int = Field(
+        default=0,
+        alias="leftOut",
+        description="Resources a DCAT source's selection left out (TASKS 12.4)",
+    )
     runs: list[HarvestRecordRunView]
 
 

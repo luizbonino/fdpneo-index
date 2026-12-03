@@ -185,6 +185,7 @@ def record_view(record: HarvestRecord) -> dict[str, Any]:
         "failed": record.failed,
         "atCeiling": record.at_ceiling,
         "failureReason": record.failure_reason,
+        "leftOut": sum(int(run.get("leftOut") or 0) for run in record.runs or []),
         "runs": list(record.runs or []),
     }
 

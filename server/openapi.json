@@ -1629,6 +1629,21 @@
               }
             ],
             "title": "Harvestpagesperwalk"
+          },
+          "sourceKeep": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KeepRule"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sourcekeep"
           }
         },
         "title": "EntryOptionsRequest",
@@ -1688,6 +1703,22 @@
             "description": "Pages one harvest reads over all its runs, at most",
             "title": "Harvestpagesperwalk",
             "type": "integer"
+          },
+          "sourceKeep": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A DCAT source's own rules of what to keep (TASKS 12.4); null: the network profile's",
+            "title": "Sourcekeep"
           }
         },
         "required": [
@@ -2611,6 +2642,12 @@
             "title": "Failed",
             "type": "integer"
           },
+          "leftOut": {
+            "default": 0,
+            "description": "Left out by a DCAT source's selection",
+            "title": "Leftout",
+            "type": "integer"
+          },
           "notModified": {
             "title": "Notmodified",
             "type": "integer"
@@ -2710,6 +2747,12 @@
             "description": "The harvest's IRI, this resource's URL",
             "title": "Iri",
             "type": "string"
+          },
+          "leftOut": {
+            "default": 0,
+            "description": "Resources a DCAT source's selection left out (TASKS 12.4)",
+            "title": "Leftout",
+            "type": "integer"
           },
           "notModified": {
             "title": "Notmodified",
@@ -3467,6 +3510,9 @@
           "retrieval": {
             "$ref": "#/components/schemas/RetrievalSettings-Input"
           },
+          "sources": {
+            "$ref": "#/components/schemas/SourceSettings-Input"
+          },
           "verifiedPermit": {
             "default": false,
             "title": "Verifiedpermit",
@@ -3517,6 +3563,9 @@
           "retrieval": {
             "$ref": "#/components/schemas/RetrievalSettings-Output"
           },
+          "sources": {
+            "$ref": "#/components/schemas/SourceSettings-Output"
+          },
           "verifiedPermit": {
             "default": false,
             "title": "Verifiedpermit",
@@ -3532,9 +3581,119 @@
           "expiry",
           "checkBeforeRegistering",
           "benchmarks",
+          "sources",
           "isDefault"
         ],
         "title": "IndexSettingsView",
+        "type": "object"
+      },
+      "KeepRule": {
+        "additionalProperties": false,
+        "description": "One rule: exactly one of its kinds; ``property`` comes with ``values``.",
+        "properties": {
+          "catalog": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyword"
+          },
+          "property": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
+          }
+        },
+        "title": "KeepRule",
         "type": "object"
       },
       "KindShare": {
@@ -4097,6 +4256,10 @@
             "maxItems": 10,
             "title": "Shapes",
             "type": "array"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/SourceRules",
+            "description": "What DCAT sources keep when the index filters them (TASKS 12.4)"
           },
           "vocabularies": {
             "additionalProperties": {
@@ -5692,6 +5855,60 @@
           "auth"
         ],
         "title": "ServiceInfo",
+        "type": "object"
+      },
+      "SourceRules": {
+        "additionalProperties": false,
+        "description": "The network profile's ``sources`` section.",
+        "properties": {
+          "keep": {
+            "description": "What a DCAT source keeps when the index filters (TASKS 12.4): a dataset is kept when one rule matches",
+            "items": {
+              "$ref": "#/components/schemas/KeepRule"
+            },
+            "maxItems": 50,
+            "title": "Keep",
+            "type": "array"
+          }
+        },
+        "title": "SourceRules",
+        "type": "object"
+      },
+      "SourceSettings-Input": {
+        "additionalProperties": false,
+        "description": "DCAT sources (TASKS 12.4, design note sources \u00a76): ``selection`` is ``everything``\na source holds, or ``filter``: what the network profile's rules, or a source's own,\nkeep. A change applies from each source's next harvest.",
+        "properties": {
+          "selection": {
+            "default": "everything",
+            "enum": [
+              "everything",
+              "filter"
+            ],
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "title": "SourceSettings",
+        "type": "object"
+      },
+      "SourceSettings-Output": {
+        "additionalProperties": false,
+        "description": "DCAT sources (TASKS 12.4, design note sources \u00a76): ``selection`` is ``everything``\na source holds, or ``filter``: what the network profile's rules, or a source's own,\nkeep. A change applies from each source's next harvest.",
+        "properties": {
+          "selection": {
+            "default": "everything",
+            "enum": [
+              "everything",
+              "filter"
+            ],
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "SourceSettings",
         "type": "object"
       },
       "Statistics": {

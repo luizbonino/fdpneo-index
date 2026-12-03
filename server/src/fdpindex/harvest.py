@@ -100,6 +100,7 @@ class DocumentState:
     resources: list[str]
     links: list[str]
     next: list[str]
+    selection: str | None = None  # the key of the selection it was read with
 
 
 @dataclass
@@ -122,6 +123,8 @@ class HarvestResult:
     retry_after: float | None = None
     # DCAT sources only (TASKS 12.3): the documents read, which the caller keeps.
     documents: list[DocumentState] = field(default_factory=lambda: [])
+    # Resources a DCAT source's selection left out (TASKS 12.4).
+    left_out: int = 0
 
     @property
     def finished(self) -> bool:

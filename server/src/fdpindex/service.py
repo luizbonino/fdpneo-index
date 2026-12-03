@@ -62,8 +62,10 @@ from fdpindex.models import (
     MetadataHealth,
     SourceDocument,
 )
+from fdpindex.network import NetworkProfile
 from fdpindex.outbound import OutboundError
 from fdpindex.rdf import ACCEPT, RdfParseError, extract_repository_metadata, parse_rdf
+from fdpindex.selection import KeepRule, Selection, build
 from fdpindex.urls import url_key
 
 if TYPE_CHECKING:
@@ -199,6 +201,7 @@ def _record_run(
     removed: int,
     not_modified: int,
     failed: int,
+    left_out: int = 0,
 ) -> None:
     """Add one run to a harvest record and to its totals."""
     record.runs = [
@@ -213,6 +216,7 @@ def _record_run(
             "removed": removed,
             "notModified": not_modified,
             "failed": failed,
+            **({"leftOut": left_out} if left_out else {}),
         },
     ]
     record.pages_read += read
@@ -311,6 +315,8 @@ class IndexService:
         self._health_running: set[UUID] = set()
         # The network profile's requirements (TASKS 15.9), set by the app.
         self.expectations: Callable[[], Awaitable[Expectations]] | None = None
+        # The network profile (TASKS 12.4: what DCAT sources keep), set by the app.
+        self.network_profile: Callable[[], Awaitable[NetworkProfile]] | None = None
         self._listeners: list[Callable[[IndexChange], None]] = []
         # Set when conformance runs (TASKS 11.4): a condition on IndexEntry that public
         # lists add, or None when the directory shows every FDP.
@@ -887,11 +893,14 @@ class IndexService:
         country: str | None = None,
         clear_country: bool = False,
         budget: dict[str, Any] | None = None,
+        source_keep: list[dict[str, Any]] | None = None,
     ) -> IndexEntry:
         """Directory only (no harvest), the entry's own harvest interval, and its country.
 
         ``budget`` holds the keys given of ``run_pages``, ``walk_pages`` and
         ``origins`` (TASKS 15.7); ``None`` as a value returns to the default.
+        ``source_keep``: a DCAT source's own rules (TASKS 12.4); ``[]`` returns to
+        the network profile's. They apply from the next harvest.
         """
         async with self._session_factory() as session, session.begin():
             entry = await session.get(IndexEntry, entry_id)
@@ -910,6 +919,8 @@ class IndexService:
                 entry.country = country
             for key, value in (budget or {}).items():
                 setattr(entry, f"harvest_{key}", value or None)
+            if source_keep is not None:
+                entry.source_keep = source_keep or None
         if stop_harvest:
             # Directory only: what was harvested leaves search and SPARQL.
             await self.delete_harvested(entry_id)
@@ -1021,6 +1032,36 @@ class IndexService:
             error=detail.get("error"),
         )
 
+    async def current_profile(self) -> NetworkProfile:
+        return (
+            await self.network_profile() if self.network_profile is not None else NetworkProfile()
+        )
+
+    async def source_selection(
+        self, entry_rules: list[dict[str, Any]], settings: IndexSettings | None = None
+    ) -> Selection | None:
+        """What a DCAT source keeps (TASKS 12.4): None keeps everything.
+
+        With the setting ``filter``: the source's own rules, else the network
+        profile's; no rules keep everything. Rules that no longer resolve (a
+        prefix taken out of the profile) are logged and fall back the same way.
+        """
+        settings = settings or await self._settings.get()
+        if settings.sources.selection != "filter":
+            return None
+        profile = await self.current_profile()
+        rules = profile.sources.keep
+        if entry_rules:
+            try:
+                rules = [KeepRule.model_validate(r) for r in entry_rules]
+            except ValueError as err:
+                log.warning("source_rules_invalid", error=str(err))
+        try:
+            return build(rules, profile.expand)
+        except ValueError as err:
+            log.warning("source_rules_unresolved", error=str(err))
+            return None
+
     # --- harvest -------------------------------------------------------------------
 
     def schedule_harvest(self, harvest_id: UUID) -> None:
@@ -1108,6 +1149,8 @@ class IndexService:
                     read_in_walk.add(iri)
             seen = {*read_in_walk, *(walk.failed if walk is not None else {})}
             documents: dict[str, KnownDocument] = {}
+            docs_in_walk = False
+            entry_rules = list(entry.source_keep or []) if entry is not None else []
             if dcat:
                 for doc in await session.scalars(
                     select(SourceDocument).where(SourceDocument.entry_uuid == entry_id)
@@ -1119,9 +1162,11 @@ class IndexService:
                         resources=tuple(doc.resources),
                         links=tuple(doc.links),
                         next=tuple(doc.next_pages),
+                        selection=doc.selection,
                     )
                     if walk is not None and doc.fetched_at >= walk_started:
                         seen.add(doc.url)
+                        docs_in_walk = True
         if not accepted:
             await self._finish_harvest(harvest_ids, {"outcome": "skipped"})
             return
@@ -1129,6 +1174,7 @@ class IndexService:
         timeout = min(settings.retrieval.timeout.total_seconds(), self._harvest_node_timeout)
         result: HarvestResult
         if dcat:
+            selection = await self.source_selection(entry_rules, settings)
             result = await read_dcat(
                 self._outbound,
                 client_url,
@@ -1144,6 +1190,7 @@ class IndexService:
                 seen=seen,
                 read_in_walk=read_in_walk,
                 origins=origins,
+                selection=selection,
             )
         else:
             result = await harvest(
@@ -1261,7 +1308,9 @@ class IndexService:
                 outcome = "in progress"
             else:
                 missing = set(existing) - read_in_walk - set(walk.failed) - removed
-                if read_in_walk and not at_ceiling and not walk.unreached:
+                # A DCAT source whose selection kept nothing still read its documents.
+                read_any = bool(read_in_walk) or docs_in_walk or bool(result.documents)
+                if read_any and not at_ceiling and not walk.unreached:
                     # The walk reached everything below the pages it read: what it
                     # did not find is no longer listed.
                     removed |= missing
@@ -1290,8 +1339,8 @@ class IndexService:
                         row.stale_since = row.stale_since or now
                         row.fetch_error = reason
                         stale += 1
-                complete = bool(read_in_walk) and not walk.failed and not at_ceiling
-                outcome = "complete" if complete else "partial" if read_in_walk else "failed"
+                complete = read_any and not walk.failed and not at_ceiling
+                outcome = "complete" if complete else "partial" if read_any else "failed"
                 # What the walk found, for the metadata health report (TASKS 15.8).
                 summary = {
                     "failed": dict(list(walk.failed.items())[:MAX_HEALTH_FAILURES]),
@@ -1324,6 +1373,7 @@ class IndexService:
                 # Unchanged, by an HTTP 304 or by the content hash (fdp-o:pagesNotModified).
                 not_modified=max(0, len(fresh) - len(added) - len(changed)),
                 failed=len(result.failed),
+                left_out=result.left_out,
             )
             if finished:
                 record.ended_at = now
@@ -1349,6 +1399,7 @@ class IndexService:
                     "failed": failed,
                     "limitReached": result.limit_reached,
                     "skippedOffOrigin": result.skipped_off_origin,
+                    "leftOut": result.left_out,
                     "seconds": round((utcnow() - started).total_seconds(), 1),
                     "harvestId": str(record.id),
                     "walk": {
@@ -2167,4 +2218,5 @@ async def _keep_documents(
         row.resources = doc.resources
         row.links = doc.links
         row.next_pages = doc.next
+        row.selection = doc.selection
         row.fetched_at = now

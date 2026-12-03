@@ -1,7 +1,7 @@
 # Sources beyond FDPs — design
 
-- Status: **decided for DCAT sources** (2026-12-03); 12.2 and 12.3 built
-  (§11). CKAN and Molgenis (§9) still proposed. Phase 12 in `TASKS.md`.
+- Status: **decided for DCAT sources** (2026-12-03); 12.2, 12.3 and 12.4
+  built (§11). CKAN and Molgenis (§9) still proposed. Phase 12 in `TASKS.md`.
 - First draft: 2026-11-19, after FDPneo `docs/architecture/discovery.md`
   §1 and §2.
 - Context: PostgreSQL with `harvested_node` as the store, one graph per
@@ -279,3 +279,26 @@ Setting **Sources: how to show them**: `mixed` (the default) or `apart`.
   its datasets can be registered as loose records.
 - Metadata health is not computed for DCAT sources until 12.6; the
   directory and search show them like FDPs until 12.5 and 12.7.
+
+**12.4 (2026-12-03).**
+
+- `fdpindex.selection`: the rules of §6 (`theme`, `keyword`, `text`,
+  `publisher`, `property` with `values`, `catalog`), checked when a profile
+  or a source's options are saved (one kind per rule; CURIEs must resolve).
+  Setting `sources.selection` (`everything`, `filter`); the profile's
+  `sources.keep`; a source's `sourceKeep` option (migration 0024). With
+  `filter` and no rules, everything is kept.
+- The selection is applied per document while it is read: what a left-out
+  dataset links to is not fetched. Links from catalogues are always
+  followed (the datasets are judged where they are read); a catalogue with
+  links left to follow is kept, so a catalogue may stay although none of
+  its datasets matches in the end.
+- Each document stores the key of the rules it was read with; other rules
+  read it again even when it did not change. A change applies from each
+  source's next harvest.
+- Harvests count what was left out (`leftOut`, per run and per harvest).
+  A loose record that matches nothing keeps its entry; its harvest is
+  complete, with nothing stored.
+- The run budget counts what is kept, so a filtered run reads further into
+  a portal (bytes and time still bound it). On data.gouv.fr, a `text` rule
+  "santé" kept 153 resources and left out 2 284 over five pages.

@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import math
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 import structlog
@@ -64,6 +64,7 @@ from fdpindex.errors import BadRequest, Forbidden, NotFound, RateLimited, Unauth
 from fdpindex.geo import valid as valid_country
 from fdpindex.models import EntryPermit, EventType, IndexEntry
 from fdpindex.precheck import PAGES, PER_PAGE, Check, CheckService
+from fdpindex.selection import build
 from fdpindex.service import DuplicateGroup, IndexService, api_state
 from fdpindex.settings import IndexSettings, IndexSettingsView, SettingsService
 from fdpindex.webhooks import WebhookService
@@ -378,6 +379,7 @@ async def _detail(index: IndexService, entry_id: UUID) -> EntryDetailView:
             harvest_pages_per_walk=walk_pages,
             harvest_budget_set=bool(entry.harvest_run_pages or entry.harvest_walk_pages),
             harvest_origins=list(entry.harvest_origins or []),
+            source_keep=list(entry.source_keep) if entry.source_keep else None,
         ),
         expired_time=instant(entry.expired_at),
         location=_location((await index.locate([entry])).get(entry.uuid)),
@@ -475,6 +477,14 @@ async def _apply_options(index: IndexService, entry_id: UUID, options: EntryOpti
     country = (options.country or "").strip().upper() or None
     if country is not None and not valid_country(country):
         raise BadRequest("country: an ISO 3166-1 alpha-2 code, such as NL")
+    source_keep: list[dict[str, Any]] | None = None
+    if "source_keep" in options.model_fields_set:
+        rules = options.source_keep or []
+        try:  # the profile's prefixes must resolve the rules' CURIEs
+            build(rules, (await index.current_profile()).expand)
+        except ValueError as err:
+            raise BadRequest(f"sourceKeep: {err}") from err
+        source_keep = [r.model_dump(exclude_none=True) for r in rules]
     await index.update_options(
         entry_id,
         harvest_enabled=options.harvest,
@@ -491,6 +501,7 @@ async def _apply_options(index: IndexService, entry_id: UUID, options: EntryOpti
             )
             if field in options.model_fields_set
         },
+        source_keep=source_keep,
     )
 
 

@@ -273,6 +273,7 @@ def create_app(
                 conformance.settings_changed()
 
         index.expectations = expectations
+        index.network_profile = network.profile
         network.listeners.append(network_changed)
         if conformance is not None:
             conformance.network_shapes = network_shapes

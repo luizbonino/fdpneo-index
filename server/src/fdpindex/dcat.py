@@ -74,6 +74,7 @@ from fdpindex.rdf import (
     parse_rdf,
     subject_metadata,
 )
+from fdpindex.selection import Selection
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
@@ -143,7 +144,9 @@ SUFFIXES = (
 # Static files are often served under a generic type: accept anything, RDF first.
 # Not */*: a portal that negotiates content then answers its web page.
 DUMP_ACCEPT = f"{ACCEPT}, application/gzip;q=0.2, application/octet-stream;q=0.1"
-PAGE = "page "  # marks a queued page of a paged catalogue (URLs hold no spaces)
+# A queued document is its URL after flags, space-separated (URLs hold no spaces):
+# "page" (a page of a paged catalogue), "below" (reached below a catalogue a
+# selection names), "keep" (linked from a kept resource).
 MAX_CLOSURE_DEPTH = 4
 MAX_IRI = 2048  # harvested_node.node_iri
 _LINK_NEXT = re.compile(r'<([^>]+)>\s*;[^,]*rel\s*=\s*"?next"?', re.IGNORECASE)
@@ -277,6 +280,12 @@ class Document:
     own: set[str] = field(default_factory=lambda: set())
     links: list[str] = field(default_factory=lambda: [])
     next: list[str] = field(default_factory=lambda: [])
+    # For the selection (TASKS 12.4): each resource's classes, in the order it was
+    # reached; the resources that lead to it; where each link was found.
+    starts: list[str] = field(default_factory=lambda: [])
+    kinds: dict[str, set[URIRef]] = field(default_factory=lambda: {})
+    parents: dict[str, list[str]] = field(default_factory=lambda: {})
+    link_sources: list[tuple[str, str]] = field(default_factory=lambda: [])
 
 
 def read_document(graph: Graph, url: str, *, registered: bool, page: bool) -> Document:
@@ -297,6 +306,8 @@ def read_document(graph: Graph, url: str, *, registered: bool, page: bool) -> Do
         starts = _top(graph, typed)
     found: dict[URIRef, set[URIRef]] = {}
     links: list[str] = []
+    parents: dict[str, list[str]] = {}
+    link_sources: list[tuple[str, str]] = []
     queue: deque[tuple[URIRef, set[URIRef]]] = deque((s, typed.get(s, set())) for s in starts)
     while queue:
         node, classes = queue.popleft()
@@ -310,14 +321,23 @@ def read_document(graph: Graph, url: str, *, registered: bool, page: bool) -> Do
                 predicates.extend(ROOT_ONLY.get(cls, ()))
         for predicate in dict.fromkeys(predicates):
             for target in graph.objects(node, predicate):
-                if not isinstance(target, URIRef) or target in found:
+                if not isinstance(target, URIRef) or target == node:
                     continue
                 if _described(graph, target):
-                    implied = {IMPLIED[predicate]} if predicate in IMPLIED else set()
-                    queue.append((target, typed.get(target) or implied))
+                    parents.setdefault(str(target), []).append(str(node))
+                    if target not in found:
+                        implied = {IMPLIED[predicate]} if predicate in IMPLIED else set()
+                        queue.append((target, typed.get(target) or implied))
                 else:
                     links.append(str(target))
-    document = Document(links=list(dict.fromkeys(links)))
+                    link_sources.append((str(node), str(target)))
+    document = Document(
+        links=list(dict.fromkeys(links)),
+        starts=[str(s) for s in starts],
+        kinds={str(n): c for n, c in found.items() if len(str(n)) <= MAX_IRI},
+        parents=parents,
+        link_sources=link_sources,
+    )
     for node in found:
         if len(str(node)) > MAX_IRI:
             continue
@@ -430,11 +450,117 @@ async def request_rdf(
     return response
 
 
+@dataclass
+class Selected:
+    """What a document keeps under a selection, and the links to follow, as queue items."""
+
+    kept: list[str]
+    left_out: int
+    links: list[str]
+
+
+def select(
+    document: Document,
+    selection: Selection | None,
+    *,
+    registered: bool,
+    incoming: frozenset[str] = frozenset(),
+) -> Selected:
+    """Apply the selection (TASKS 12.4) to one document.
+
+    A dataset or series is kept when a rule matches it, or when it is part of a
+    kept dataset; a distribution, data service or untyped part when what leads
+    to it is kept (or it is the registered resource); a catalogue record with
+    its topic; a catalogue when something below it is kept, it still has links
+    to follow, or it is the registered resource. ``incoming`` carries the
+    context of the link that led to the document: ``below`` a listed
+    catalogue, ``keep`` from a kept resource. Links are followed from
+    catalogues and from kept resources.
+    """
+    kinds = document.kinds
+    starts = set(document.starts)
+    if selection is None:
+        links = [_item(target) for _, target in document.link_sources]
+        return Selected(list(kinds), 0, list(dict.fromkeys(links)))
+    catalogs = selection.catalogs
+    below: dict[str, bool] = {}
+    kept: dict[str, bool] = {}
+    later: list[str] = []
+    for iri, classes in kinds.items():
+        parents = document.parents.get(iri, [])
+        start = iri in starts
+        below[iri] = (
+            iri in catalogs
+            or any(below.get(p, False) for p in parents)
+            or (start and "below" in incoming)
+        )
+        parent_kept = any(
+            kept.get(p, False) and CATALOG not in kinds.get(p, set()) for p in parents
+        )
+        parent_kept = parent_kept or (start and "keep" in incoming)
+        if classes & {DATASET, SERIES}:
+            graph = document.resources.get(iri)
+            kept[iri] = parent_kept or (
+                graph is not None and selection.keeps(graph, URIRef(iri), below_catalog=below[iri])
+            )
+        elif classes & {CATALOG, RECORD}:
+            later.append(iri)
+        else:
+            kept[iri] = parent_kept or (start and registered)
+    children: dict[str, list[str]] = {}
+    for child, parents in document.parents.items():
+        for parent in parents:
+            children.setdefault(parent, []).append(child)
+    linking = {source for source, _ in document.link_sources}
+
+    def holds(iri: str, seen: frozenset[str]) -> bool:
+        if iri in kept:
+            return kept[iri]
+        if iri in seen:
+            return False
+        nested = seen | {iri}
+        return any(holds(child, nested) for child in children.get(iri, []))
+
+    for iri in later:
+        is_catalog = CATALOG in kinds[iri]
+        kept[iri] = holds(iri, frozenset()) or (
+            is_catalog and (iri in linking or (iri in starts and registered))
+        )
+    links: list[str] = []
+    for source, target in document.link_sources:
+        if CATALOG in kinds.get(source, set()):
+            links.append(_item(target, below=below.get(source, False)))
+        elif kept.get(source, False):
+            links.append(_item(target, below=below.get(source, False), keep=True))
+    chosen = [iri for iri in kinds if kept.get(iri, False)]
+    return Selected(chosen, len(kinds) - len(chosen), list(dict.fromkeys(links)))
+
+
+def _item(url: str, *, page: bool = False, below: bool = False, keep: bool = False) -> str:
+    """A queued document: its URL after the flags that say how it was reached."""
+    flags = [f for f, on in (("page", page), ("below", below), ("keep", keep)) if on]
+    return " ".join([*flags, url])
+
+
+def _flags(item: str) -> tuple[frozenset[str], str]:
+    *flags, url = item.split(" ")
+    return frozenset(flags), url
+
+
 def _parse(
-    text: str, media: str, url: str, genid: str, *, registered: bool, page: bool
-) -> Document:
+    text: str,
+    media: str,
+    url: str,
+    genid: str,
+    *,
+    registered: bool,
+    page: bool,
+    selection: Selection | None,
+    incoming: frozenset[str],
+) -> tuple[Document, Selected]:
     graph = skolemize(parse_rdf(text, media, url), genid)
-    return read_document(graph, url, registered=registered, page=page)
+    document = read_document(graph, url, registered=registered, page=page)
+    return document, select(document, selection, registered=registered, incoming=incoming)
 
 
 def _link_next(response: OutboundResponse) -> list[str]:
@@ -455,8 +581,9 @@ class KnownDocument:
     last_modified: str | None
     content_hash: str
     resources: tuple[str, ...]
-    links: tuple[str, ...]
+    links: tuple[str, ...]  # queue items: flags, then the URL
     next: tuple[str, ...]
+    selection: str | None = None  # the selection's key it was read with
 
 
 async def read_dcat(
@@ -475,6 +602,7 @@ async def read_dcat(
     seen: Collection[str] = (),
     read_in_walk: Collection[str] = (),
     origins: Iterable[str] = (),
+    selection: Selection | None = None,
 ) -> HarvestResult:
     """One budgeted run of a walk over a DCAT source (the FDP walk's counterpart).
 
@@ -484,6 +612,10 @@ async def read_dcat(
     holds for the others. ``seen`` are documents and resources earlier runs of
     the walk read; ``read_in_walk`` the resources among them, whose stored
     version a listing in this run adds to.
+
+    ``selection`` (TASKS 12.4) decides per document what is kept; what it
+    leaves out is counted (``left_out``) and not followed. A document read
+    under other rules is read again, not reused.
     """
     known = known or {}
     documents = documents or {}
@@ -491,16 +623,18 @@ async def read_dcat(
     start = urldefrag(client_url)[0]
     # Sites by host: a portal's IRIs are often http while its API is https.
     allowed = {_site(start), *(_site(o) for o in origins)}
+    key = selection.key if selection is not None else None
     pending: deque[str] = deque(dict.fromkeys(queue if queue is not None else [start]))
-    visited: set[str] = {*seen, *(item.removeprefix(PAGE) for item in pending)}
+    visited: set[str] = {*seen, *(_flags(item)[1] for item in pending)}
     produced: dict[str, Graph] = {}
     own: set[str] = set()
     reused: dict[str, KnownNode] = {}
     deadline = time.monotonic() + max_seconds
     total_bytes = 0
 
-    def enqueue(urls: Iterable[str], *, page: bool = False) -> None:
-        for url in urls:
+    def enqueue(items: Iterable[str]) -> None:
+        for item in items:
+            flags, url = _flags(item)
             url = urldefrag(url)[0]
             if url in visited or url in produced:
                 continue
@@ -508,14 +642,17 @@ async def read_dcat(
             if _site(url) not in allowed:
                 result.skipped_off_origin += 1
                 continue
-            pending.append(PAGE + url if page else url)
+            pending.append(" ".join([*sorted(flags), url]))
+
+    def pages_of(urls: Iterable[str]) -> list[str]:
+        return [_item(u, page=True) for u in urls]
 
     def failed(url: str, reason: str, stored: KnownDocument | None) -> None:
         result.failed[url] = reason
         result.unreached_below.add(url)
         if stored is not None:  # what it listed before still says where the walk goes on
             enqueue(stored.links)
-            enqueue(stored.next, page=True)
+            enqueue(pages_of(stored.next))
 
     def reuse(url: str, stored: KnownDocument, etag: str | None, last_modified: str | None) -> None:
         for iri in stored.resources:
@@ -523,7 +660,7 @@ async def read_dcat(
             if node is not None and iri not in produced:
                 reused[iri] = node
         enqueue(stored.links)
-        enqueue(stored.next, page=True)
+        enqueue(pages_of(stored.next))
         result.documents.append(
             DocumentState(
                 url,
@@ -533,6 +670,7 @@ async def read_dcat(
                 list(stored.resources),
                 list(stored.links),
                 list(stored.next),
+                key,
             )
         )
 
@@ -564,10 +702,12 @@ async def read_dcat(
             result.limit_reached = True
             break
         item = pending.popleft()
-        page = item.startswith(PAGE)
-        url = item.removeprefix(PAGE)
+        flags, url = _flags(item)
+        page = "page" in flags
         registered = url == start and not page
         stored = documents.get(url)
+        if stored is not None and stored.selection != key:
+            stored = None  # read under other rules: read it again
         headers = {"Accept": DUMP_ACCEPT if registered else ACCEPT}
         if stored is not None and stored.etag:
             headers["If-None-Match"] = stored.etag
@@ -614,27 +754,37 @@ async def read_dcat(
             reuse(url, stored, etag, last_modified)
             continue
         try:
-            document = await asyncio.to_thread(
-                _parse, text, media, url, genid, registered=registered, page=page
+            document, selected = await asyncio.to_thread(
+                _parse,
+                text,
+                media,
+                url,
+                genid,
+                registered=registered,
+                page=page,
+                selection=selection,
+                incoming=flags - {"page"},
             )
         except RdfParseError as err:
             failed(url, f"cannot parse: {err}", stored)
             continue
         total_bytes += len(text)
-        for iri, graph in document.resources.items():
-            keep(iri, graph, iri in document.own)
-        pages = [*document.next, *_link_next(response)]
-        enqueue(document.links)
-        enqueue(pages, page=True)
+        for iri in selected.kept:
+            keep(iri, document.resources[iri], iri in document.own)
+        result.left_out += selected.left_out
+        pages = list(dict.fromkeys([*document.next, *_link_next(response)]))
+        enqueue(selected.links)
+        enqueue(pages_of(pages))
         result.documents.append(
             DocumentState(
                 url,
                 etag[:512] if etag else None,
                 last_modified[:64] if last_modified else None,
                 content_hash,
-                list(document.resources),
-                document.links,
-                list(dict.fromkeys(pages)),
+                selected.kept,
+                selected.links,
+                pages,
+                key,
             )
         )
     result.queue = list(pending)
@@ -656,6 +806,7 @@ async def read_dcat(
         failed=len(result.failed),
         not_modified=result.not_modified,
         skipped_off_origin=result.skipped_off_origin,
+        left_out=result.left_out,
         limit_reached=result.limit_reached,
         queued=len(result.queue),
     )

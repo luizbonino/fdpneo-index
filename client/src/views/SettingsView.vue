@@ -41,6 +41,8 @@ const form = reactive<SettingsForm>({
   expiry: { enabled: false, after: "PT2160H", hide: false },
   checkBeforeRegistering: "policy",
   benchmarks: { mode: "off", runner: null, interval: "PT168H", dailyCalls: 5000, pauseSeconds: 5 },
+  // DCAT sources (TASKS 12.4): carried through so a save keeps it; its control comes in 12.7.
+  sources: { selection: "everything" },
 });
 const errors = ref<Record<string, string>>({});
 const saving = ref(false);
@@ -54,6 +56,7 @@ function load(value: Settings) {
   form.expiry = { ...value.expiry };
   form.checkBeforeRegistering = value.checkBeforeRegistering ?? "policy";
   form.benchmarks = { ...value.benchmarks };
+  form.sources = { ...value.sources };
 }
 
 /** Automatic, after a successful check (verified), or manual: two settings in the API. */

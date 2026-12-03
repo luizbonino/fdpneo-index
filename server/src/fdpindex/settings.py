@@ -180,6 +180,14 @@ class BenchmarkSettings(_Camel):
         return value
 
 
+class SourceSettings(_Camel):
+    """DCAT sources (TASKS 12.4, design note sources §6): ``selection`` is ``everything``
+    a source holds, or ``filter``: what the network profile's rules, or a source's own,
+    keep. A change applies from each source's next harvest."""
+
+    selection: Literal["everything", "filter"] = "everything"
+
+
 class IndexSettings(_Camel):
     retrieval: RetrievalSettings
     ping: PingSettings
@@ -197,6 +205,7 @@ class IndexSettings(_Camel):
         default="policy", alias="checkBeforeRegistering"
     )
     benchmarks: BenchmarkSettings = Field(default_factory=BenchmarkSettings)
+    sources: SourceSettings = Field(default_factory=SourceSettings)
 
     def check_policy(self) -> Literal["anyone", "admins"]:
         """Who may check an FDP before registering it."""
@@ -213,6 +222,7 @@ class IndexSettings(_Camel):
             and self.expiry == defaults.expiry
             and self.check_before_registering == defaults.check_before_registering
             and self.benchmarks == defaults.benchmarks
+            and self.sources == defaults.sources
         )
 
     def denies(self, client_url: str) -> bool:
@@ -284,5 +294,6 @@ class SettingsService:
             expiry=settings.expiry,
             checkBeforeRegistering=settings.check_before_registering,
             benchmarks=settings.benchmarks,
+            sources=settings.sources,
             isDefault=settings.matches_defaults(self.defaults()),
         )

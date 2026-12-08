@@ -17,6 +17,14 @@ DCAT sources (TASKS 12.2) are listed with ``dcat:catalog`` when they are a
 catalogue and ``dcat:resource`` otherwise, typed with their DCAT class, not as
 FDPs.
 
+Child indexes (TASKS 16.4) are listed with ``dcat:catalog`` too: their
+directory, which the child index serves (``dcat:servesDataset``) and which
+lists, again with ``dcat:catalog``, the indexes below it as far as the
+index knows them. An FDP the index copies through a child has
+``fdp-o:indexedVia`` on its record: the child and the indexes below it the
+child names. The feed is typed ``hydra:Collection``, which tells it from the
+directory.
+
 A parent index reads this to learn what an index lists and in which state;
 the copies themselves come from the catalogue feed. The FDP's IRI is the
 subject of its root metadata, as in the feed, or its URL until the index has
@@ -27,18 +35,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from rdflib import RDF, XSD, Graph, Literal, URIRef
+from rdflib import RDF, XSD, Graph, Literal, Namespace, URIRef
 
 from fdpindex.catalog.feed import DCAT, DCT, FOAF, CatalogMeta, bind, describe_catalogue
 from fdpindex.provenance import FDPO, describe_index, index_iri
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from datetime import datetime
+    from typing import Any
+    from uuid import UUID
 
     from fdpindex.models import IndexEntry
 
 RDFS_SEE_ALSO = URIRef("http://www.w3.org/2000/01/rdf-schema#seeAlso")
+HYDRA = Namespace("http://www.w3.org/ns/hydra/core#")
 DCAT3_RESOURCE = URIRef("http://www.w3.org/ns/dcat#resource")  # DCAT 3; not in rdflib's DCAT
 
 INDEX_STATES = {
@@ -65,8 +76,15 @@ def directory_graph(
     meta: CatalogMeta,
     entries: Sequence[tuple[IndexEntry, str]],
     feed_iri: str | None,
+    via: Mapping[UUID, Sequence[str]] | None = None,
+    tree: Sequence[Mapping[str, Any]] = (),
 ) -> Graph:
-    """The index, its directory and the FDPs in it, each with its state (API state names)."""
+    """The index, its directory and the FDPs in it, each with its state (API state names).
+
+    ``via``: for FDPs copied through a child index, the indexes they came through.
+    ``tree``: the indexes below this one (``IndexService.index_tree``).
+    """
+    via = via or {}
     graph = bind(Graph())
     root = index_iri(base)
     index = describe_index(graph, base, meta.title)
@@ -79,11 +97,31 @@ def directory_graph(
     if feed_iri is not None:
         graph.add((index, DCAT.servesDataset, URIRef(feed_iri)))
         graph.add((URIRef(feed_iri), RDF.type, DCAT.Catalog))
+        graph.add((URIRef(feed_iri), RDF.type, HYDRA.Collection))
+    directories = {str(node["iri"]): _directory_of(node) for node in tree}
+    for node in tree:
+        parent = node.get("parent")
+        if parent is None:
+            continue  # a child of this index: listed with its entry below
+        child = URIRef(str(node["iri"]))
+        graph.add(
+            (
+                URIRef(directories.get(str(parent), f"{parent}#directory")),
+                DCAT.catalog,
+                URIRef(directories[str(node["iri"])]),
+            )
+        )
+        _describe_index(graph, child, URIRef(directories[str(node["iri"])]), node.get("title"))
     for entry, state in entries:
         fdp = URIRef(fdp_iri(entry))
         record = URIRef(f"{root}#entry-{entry.uuid}")
         graph.add((directory, DCAT.record, record))
-        if entry.kind == "dcat":
+        if entry.kind == "index":
+            child_directory = URIRef(directories.get(fdp_iri(entry), f"{fdp_iri(entry)}#directory"))
+            graph.add((directory, DCAT.catalog, child_directory))
+            _describe_index(graph, fdp, child_directory, None)
+            graph.add((fdp, DCAT.endpointURL, URIRef(entry.client_url)))
+        elif entry.kind == "dcat":
             dcat_type = (entry.repository_metadata or {}).get("dcatType") or "Resource"
             graph.add((directory, DCAT.catalog if dcat_type == "Catalog" else DCAT3_RESOURCE, fdp))
             graph.add((fdp, RDF.type, DCAT[dcat_type]))
@@ -102,5 +140,20 @@ def directory_graph(
         if entry.last_retrieval_at is not None:
             graph.add((record, FDPO.fetchedAt, _time(entry.last_retrieval_at)))
         graph.add((record, FDPO.indexState, INDEX_STATES.get(state, FDPO.IndexStateUnknown)))
+        for index in via.get(entry.uuid, ()):
+            graph.add((record, FDPO.indexedVia, URIRef(index)))
         graph.add((record, RDFS_SEE_ALSO, URIRef(f"{base.rstrip('/')}/index/entries/{entry.uuid}")))
     return graph
+
+
+def _directory_of(node: Mapping[str, Any]) -> str:
+    return str(node.get("directory") or f"{node['iri']}#directory")
+
+
+def _describe_index(graph: Graph, index: URIRef, directory: URIRef, title: str | None) -> None:
+    graph.add((index, RDF.type, FDPO.FAIRDataPointIndex))
+    graph.add((index, RDF.type, DCAT.DataService))
+    graph.add((index, DCAT.servesDataset, directory))
+    graph.add((directory, RDF.type, DCAT.Catalog))
+    if title:
+        graph.add((index, DCT.title, Literal(title)))

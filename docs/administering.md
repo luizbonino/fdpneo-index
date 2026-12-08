@@ -148,6 +148,71 @@ large and copy each other (an institution's dataset in its national portal,
 then in the European one): copies are grouped in search (*Group copies*),
 and a rule keeps a portal to what the network is about.
 
+## Indexes of indexes
+
+An index can index other indexes: a network's index over a thematic one,
+or a national catalogue over regional ones. The index below is a **child**,
+the one above its **parent**. A visitor of the parent searches everything,
+or only what one index below lists.
+
+**Adding a child.** A child pings its parent as an FDP does: set
+`FDPINDEX_PARENT_INDEXES` on the child to the parent's root address (and
+`FDPINDEX_PUBLIC_URL`, which is the child's IRI and the address it sends;
+[Configuration](configuration.md)). The child pings when it starts and every
+seven days. The parent reads the address, finds that it describes an index
+(`fdp-o:FAIRDataPointIndex`), and lists it as an index that **always waits
+for an administrator**, whatever the approval policy: one ping brings many
+FDPs. An administrator can also add one on the **Register** page (*Another
+index*). Any other index that publishes the same description can be a
+child; one that does not, such as a portal's DCAT-AP catalogue, is a DCAT
+source instead.
+
+**How it is read.** Once accepted, the parent reads the child's directory
+(`GET /` in RDF: what the child lists, in which state, and the indexes
+below it) and then the child's **catalogue feed** (which needs search on
+at the child). It copies each record under the FDP or DCAT source it came
+from, and **does not contact the FDPs themselves**: one walk of each FDP
+serves the whole network. Every FDP the child lists becomes an entry here,
+marked *Via an index*, with the child's state for it. After the first full
+read, the parent reads only what changed since the last read, and all of it
+every seventh read, to see what was removed. A child whose feed is off
+fails its harvest with that reason.
+
+**One entry per FDP.** An FDP registered here directly stays read here; the
+child's copies of it are not used, and its page lists the child under
+*Listed by*. An FDP two children list is copied through one of them, the
+one that read it more recently by more than a day. What a child stops
+listing leaves the index unless something else lists it or it was
+registered here.
+
+**Every level below, cycles cut.** A grandchild's FDPs come through the
+child, with the whole chain (`fdp-o:indexedVia`). Anything that comes back
+through the parent itself (A indexes B, B indexes A) is left out, and so is
+anything more than five indexes deep; the child's page counts them.
+
+**Leaving out FDPs.** Reject an FDP the child lists, and it stays rejected
+however often the child is read. Reject or delete the child, and what only
+it listed leaves the index.
+
+**Harvesting a child's FDPs directly.** On the child's page, *Harvest its
+FDPs directly* makes the parent check and harvest them itself, with its own
+freshness and checks, instead of copying them. It contacts the FDPs then;
+the child still says which FDPs there are. Switching it off copies them
+through the child again.
+
+**Checks below a child.** Metadata health, conformance and benchmarks
+measure the copies against this index's network profile (the parent's
+verdict). What only a walk shows (failed pages, links the walk could not
+follow) is the child's to report: such reports say they are about copies.
+Checking declared conformance still fetches the profiles a record names
+(`dct:conformsTo`), from the FDP's site, as for any record.
+
+**Searching by index.** Search shows an **Index** filter once the index has
+a child: *This index directly*, each child, and under it the indexes below
+it, with counts; choosing an index includes everything below it. The
+directory has a *Listed by* filter, and a child's page links to its FDPs and
+records. SPARQL's provenance graph says which index lists which FDP.
+
 ## Where FDPs are
 
 The Statistics page maps the FDPs by country. FDPs rarely say where they

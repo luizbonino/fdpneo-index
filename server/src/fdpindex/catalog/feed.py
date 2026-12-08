@@ -24,6 +24,12 @@ record adds ``a dcat:DataService`` to the FDP: entailed by ``dcat:service``
 (its range), and what DCAT-AP needs a record's topic to be, which FDPs
 typed only as ``r3d:Repository`` do not say. A strict feed (the conformance setting
 ``surfaces.feed``) keeps only records that conform to the named pack.
+
+Every record names the FDP or DCAT source the resource came from
+(``prov:hadPrimarySource``, the FDP as the directory names it), so a parent
+index can tell whose copy it is (TASKS 16.4). A copy taken through a child
+index adds the child's record of it (``prov:wasDerivedFrom``) and the indexes
+it came through (``fdp-o:indexedVia``): a grandparent sees the whole chain.
 """
 
 from __future__ import annotations
@@ -42,9 +48,12 @@ from fdpindex.models import (
     HarvestedNode,
     HarvestRecord,
     IndexEntry,
+    IndexMembership,
     SearchResource,
 )
 from fdpindex.provenance import (
+    FDPO,
+    PROV,
     Harvests,
     bind as bind_provenance,
     describe_copy,
@@ -126,6 +135,10 @@ class FeedRecord:
     content_hash: str | None = None
     stale_since: datetime | None = None
     harvest_id: UUID | None = None
+    # Whose copy it is, and for a copy through a child index, how it came (TASKS 16.4).
+    primary_source: str | None = None
+    derived_from: str | None = None
+    via: list[str] = field(default_factory=lambda: [])
 
 
 @dataclass
@@ -286,6 +299,7 @@ class CatalogFeed:
                         HarvestedNode.harvested_at,
                         HarvestedNode.content_hash,
                         HarvestedNode.stale_since,
+                        HarvestedNode.derived_from,
                     ).where(
                         or_(
                             *(
@@ -296,27 +310,62 @@ class CatalogFeed:
                     )
                 )
             ).all()
-            for entry, node, ntriples, fetched_at, content_hash, stale_since in rows:
+            for entry, node, ntriples, fetched_at, content_hash, stale_since, derived in rows:
                 for record in wanted.get((entry, str(node)), []):
                     record.nodes.append(str(ntriples))
                     if record.node_iri == str(node):
                         record.fetched_at = fetched_at
                         record.content_hash = str(content_hash)
                         record.stale_since = stale_since
+                        record.derived_from = str(derived) if derived else None
         entries = {r.entry_uuid for r in records}
+        # Whose copies they are; a copy through a child index was made by the child's harvest.
+        harvested_by: dict[UUID, UUID] = {}
+        for uuid, kind, repository, client_url, through in (
+            await session.execute(
+                select(
+                    IndexEntry.uuid,
+                    IndexEntry.kind,
+                    IndexEntry.repository_uri,
+                    IndexEntry.client_url,
+                    IndexEntry.through_uuid,
+                ).where(IndexEntry.uuid.in_(list(entries)))
+            )
+        ).all():
+            harvested_by[uuid] = through or uuid
+            for record in records:
+                if record.entry_uuid == uuid and kind != "index":
+                    record.primary_source = str(repository or client_url)
+        chains: dict[UUID, list[str]] = {}
+        copied = {e: t for e, t in harvested_by.items() if t != e}
+        if copied:
+            for member, index in (
+                await session.execute(
+                    select(IndexMembership.member_uuid, IndexMembership.index_iri)
+                    .where(
+                        IndexMembership.member_uuid.in_(list(copied)),
+                        tuple_(IndexMembership.member_uuid, IndexMembership.child_uuid).in_(
+                            list(copied.items())
+                        ),
+                    )
+                    .order_by(IndexMembership.depth, IndexMembership.index_iri)
+                )
+            ).all():
+                chains.setdefault(member, []).append(str(index))
         started: dict[UUID, list[tuple[datetime, UUID]]] = {}
         for entry, harvest_id, moment in (
             await session.execute(
                 select(HarvestRecord.entry_uuid, HarvestRecord.id, HarvestRecord.started_at).where(
-                    HarvestRecord.entry_uuid.in_(list(entries))
+                    HarvestRecord.entry_uuid.in_(list(set(harvested_by.values()) | entries))
                 )
             )
         ).all():
             started.setdefault(entry, []).append((moment, harvest_id))
         by_entry = {entry: Harvests(pairs) for entry, pairs in started.items()}
         for record in records:
-            harvests = by_entry.get(record.entry_uuid)
+            harvests = by_entry.get(harvested_by.get(record.entry_uuid, record.entry_uuid))
             record.harvest_id = harvests.at(record.fetched_at) if harvests else None
+            record.via = chains.get(record.entry_uuid, [])
         if self._specs is None:
             return
         specs = await self._specs()
@@ -368,6 +417,12 @@ class CatalogFeed:
             content_hash=record.content_hash,
             stale_since=record.stale_since,
         )
+        if record.primary_source:
+            graph.add((node, PROV.hadPrimarySource, URIRef(record.primary_source)))
+        if record.derived_from:
+            graph.add((node, PROV.wasDerivedFrom, URIRef(record.derived_from)))
+        for index in record.via:
+            graph.add((node, FDPO.indexedVia, URIRef(index)))
         if record.conforms_to:
             # DCAT-AP allows one dct:conformsTo on a catalogue record: the first profile it
             # meets, in the deployment's order. The search and the reports list them all.

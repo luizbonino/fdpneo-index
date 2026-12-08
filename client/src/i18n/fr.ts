@@ -69,7 +69,13 @@ export const fr: Messages = {
     },
     permitFilter: "Afficher",
     kindFilter: "Type",
-    kinds: { all: "Tous les types", fdp: "FAIR Data Points", dcat: "Sources DCAT" },
+    kinds: { all: "Tous les types", fdp: "FAIR Data Points", dcat: "Sources DCAT", index: "Index" },
+    viaFilter: "Répertorié par",
+    via: { all: "Tout index", self: "Cet index lui-même" },
+    indexBadge: "Index",
+    indexBadgeTitle: "Un autre index de FAIR Data Points, que cet index lit",
+    through: "Via un index",
+    throughTitle: "Répertorié par un index enfant ; ses métadonnées sont copiées via cet index",
     byStatus: "Par état",
     columns: {
       fdp: "FAIR Data Point",
@@ -206,14 +212,20 @@ export const fr: Messages = {
     kinds: {
       fdp: "Un FAIR Data Point",
       dcat: "Un catalogue ou une notice DCAT",
+      index: "Un autre index",
     },
     kindHelp: {
       fdp: "Un serveur qui met en œuvre la spécification FAIR Data Point. Il peut aussi s’annoncer par un ping.",
       dcat: "Le catalogue d’un portail de données, un fichier DCAT (gzip aussi), ou l’adresse d’un seul jeu de données, d’une distribution ou d’un catalogue en RDF. L’index suit les liens DCAT vers le bas à partir de là. Un administrateur l’approuve avant qu’il ne soit moissonné.",
+      index:
+        "Un autre index de FAIR Data Points qui publie ses FDP et leurs métadonnées (un FDPneo Index, par exemple). Cet index lit son catalogue et ne contacte pas ses FDP. Un administrateur l’approuve avant qu’il soit lu.",
     },
     dcatAddressLabel: "Adresse du catalogue, du fichier ou de la notice",
     dcatNowHelp:
       "Saisissez l’adresse d’un catalogue, d’un fichier ou d’une notice DCAT. L’index la lit aussitôt et vous dit ce qu’il a trouvé ; un administrateur l’approuve avant le moissonnage.",
+    indexAddressLabel: "Adresse de l’index",
+    indexNowHelp:
+      "Saisissez l’adresse racine d’un autre index. L’index vérifie qu’il se décrit comme un index ; un administrateur l’approuve avant que ses FDP soient lus.",
     add: "Enregistrer et vérifier",
     checking: "Vérification…",
     added: "{url} ajouté ; vérification en arrière-plan.",
@@ -840,6 +852,11 @@ export const fr: Messages = {
     sourceKindHelp:
       "Les FAIR Data Points se décrivent, eux et leurs métadonnées, comme le demande la spécification FDP. Les sources DCAT sont des portails de données, des catalogues et des notices isolées qui publient du DCAT sans être des FAIR Data Points.",
     sourceKinds: { all: "Toutes les sources", fdp: "FAIR Data Points", dcat: "Sources DCAT" },
+    indexes: {
+      title: "Index",
+      help: "Quel index répertorie ce que vous trouvez : cet index directement, ou un index en dessous (avec tout ce qui se trouve en dessous). Choisissez-en plusieurs pour les combiner.",
+      self: "Cet index directement",
+    },
     sourceFacet: "Source",
     sourceFacetHelp:
       "Le FAIR Data Point ou la source DCAT d’où les métadonnées ont été moissonnées.",
@@ -1121,6 +1138,8 @@ export const fr: Messages = {
     failuresTitle: "Pages qui n’ont pas pu être lues",
     notApplicable:
       "Ceci est une source DCAT : les contrôles par rapport à la spécification FDP (conteneurs LDP et leurs liens, catalogues sans enfants) ne s’appliquent pas.",
+    copied:
+      "Ce sont des copies prises via un index enfant, qui lit lui-même le FDP : les contrôles par rapport à la spécification FDP et les pages en échec relèvent de cet index.",
     failures: {
       "not-found": "Introuvables (404, 410)",
       "http-error": "Autres erreurs HTTP",
@@ -1270,6 +1289,45 @@ export const fr: Messages = {
     runHelp:
       "Un enregistrement de ce FDP, par son adresse ; vide : le FDP lui-même. Passe avant le travail planifié.",
     queued: "Aucune exécution en file | Une exécution en file | {n} exécutions en file",
+  },
+  hierarchy: {
+    stateHelp: {
+      ACTIVE: "S’est décrit comme un index lors d’un contrôle récent.",
+      INVALID: "A répondu, mais ne s’est pas décrit comme un index (fdp-o:FAIRDataPointIndex).",
+    },
+    stateThrough: "Tel que l’index enfant qui le répertorie l’a trouvé en dernier.",
+    copiesUnder:
+      "Ses copies sont rangées sous les FDP et sources qu’il répertorie ; leurs pages les montrent.",
+    optionsThrough:
+      "Copié via un index enfant : c’est lui qui le moissonne, les options de moissonnage de cet index ne s’appliquent donc pas.",
+    title: "Index enfant",
+    lead: "Cet index lit le catalogue et le répertoire de l’index enfant ; il ne contacte pas les FDP que celui-ci répertorie.",
+    notRead: "Pas encore lu : l’index enfant est lu dès qu’il est accepté.",
+    iri: "IRI de l’index",
+    members: "Répertorie",
+    membersCount: "{n} FDP ou source | {n} FDP et sources",
+    dropped: "Écartés",
+    droppedHelp:
+      "Répertoriés via cet index lui-même (un cycle) ou à plus de cinq index de profondeur.",
+    feed: "Flux du catalogue",
+    noFeed:
+      "Il n’en publie pas : activez la recherche sur cet index, ou lisez ses FDP directement.",
+    lastFullRead: "Dernière lecture complète",
+    never: "Pas encore",
+    below: "Index en dessous",
+    itsFdps: "Ses FDP",
+    search: "Rechercher dans ses notices",
+    directly: "Moissonner ses FDP directement",
+    directlyHelp:
+      "Cet index vérifie et moissonne alors lui-même les FDP de l’index enfant, avec sa propre fraîcheur et ses propres contrôles, au lieu de les copier via l’enfant. Il contacte les FDP.",
+    directlyOn: "Ses FDP sont désormais lus par cet index.",
+    directlyOff: "Ses FDP sont de nouveau copiés via lui.",
+    listedBy: "Répertorié par",
+    copiedThrough: "Copié via {index} : cet index ne le contacte pas.",
+    alsoListed: "Enregistré ici, et aussi répertorié par ces index.",
+    readHere: "Lu par cet index lui-même, et répertorié par ces index.",
+    child: "un enfant de cet index",
+    deeper: "{n} niveaux plus bas",
   },
   sources: {
     stateHelp: {

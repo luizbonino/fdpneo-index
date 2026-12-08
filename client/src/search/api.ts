@@ -102,10 +102,29 @@ export interface FacetResult {
   approximate?: boolean;
 }
 
+/** Matches per index (TASKS 16.6): "self", then each index below, nested by `parent`. */
+export interface IndexBucket {
+  value: string;
+  label?: string | null;
+  parent?: string | null;
+  /** The child's entry; only for this index's own children. */
+  uuid?: string;
+  count: number;
+}
+
 export interface SearchResult {
-  query: { q: string; types: Kind[]; sort: string; lang: string; source?: SourceKind[] };
+  query: {
+    q: string;
+    types: Kind[];
+    sort: string;
+    lang: string;
+    source?: SourceKind[];
+    via?: string[];
+  };
   /** Matches per kind of source, whichever is chosen; only once a DCAT source exists. */
   sourceKinds?: Record<SourceKind, number>;
+  /** Matches per index, whichever are chosen; only once the index has a child index. */
+  indexes?: IndexBucket[];
   /** No hits for these words: the corrected search, if it finds something (TASKS 10.2). */
   didYouMean?: { q: string; totalResults: number };
   /** Collapsed: the number of groups; `resources` the resources they stand for. */

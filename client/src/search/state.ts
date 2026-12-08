@@ -36,6 +36,8 @@ export interface SearchState {
   collapse: boolean;
   /** Kind of source (TASKS 12.5): "" the index's default, "fdp", "dcat" or "all". */
   source: SourceChoice;
+  /** Indexes (TASKS 16.6): "self", or the IRIs of indexes below this one. */
+  via: string[];
   /** `minLon,minLat,maxLon,maxLat`: resources whose area intersects it (TASKS 9.8). */
   bbox: string;
   sort: string;
@@ -97,6 +99,7 @@ export function fromQuery(query: LocationQuery, facets: string[]): SearchState {
     source: (SOURCE_CHOICES as readonly string[]).includes(one(query.source))
       ? (one(query.source) as SourceChoice)
       : "",
+    via: list(query.via),
     bbox: parseBox(one(query.bbox)) ? one(query.bbox) : "",
     sort: (SORTS as readonly string[]).includes(one(query.sort)) ? one(query.sort) : "",
     page: Number.isFinite(page) && page > 0 ? page : 1,
@@ -124,6 +127,7 @@ export function toQuery(state: SearchState): LocationQueryRaw {
   if (state.active) query.fdpState = "ACTIVE";
   if (state.collapse) query.collapse = "true";
   if (state.source) query.source = state.source;
+  if (state.via.length) query.via = [...state.via];
   if (state.bbox) query.bbox = state.bbox;
   if (state.sort) query.sort = state.sort;
   if (state.page > 1) query.page = String(state.page);
@@ -160,6 +164,7 @@ export function apiParams(
   if (state.collapse) params.set("collapse", "true");
   if (state.source === "all") for (const kind of SOURCE_KINDS) params.append("source", kind);
   else if (state.source) params.set("source", state.source);
+  for (const index of state.via) params.append("via", index);
   if (state.bbox) params.set("bbox", state.bbox);
   if (state.sort) params.set("sort", sortParam(state.sort));
   params.set("page", String(state.page - 1));
@@ -249,6 +254,14 @@ export function isNumber(text: string): boolean {
   return text.trim() !== "" && Number.isFinite(Number(text));
 }
 
+/** Add or remove an index from the scope (TASKS 16.6). */
+export function toggleVia(state: SearchState, value: string): SearchState {
+  const via = state.via.includes(value)
+    ? state.via.filter((v) => v !== value)
+    : [...state.via, value];
+  return { ...state, via, page: 1 };
+}
+
 export function clearAll(state: SearchState): SearchState {
   return {
     ...state,
@@ -257,6 +270,7 @@ export function clearAll(state: SearchState): SearchState {
     dates: {},
     numbers: {},
     bbox: "",
+    via: [],
     active: false,
     page: 1,
   };
@@ -284,6 +298,7 @@ export function chips(state: SearchState): Chip[] {
       out.push({ name, value: `${range.min}..${range.max}`, range: true });
   }
   if (state.bbox) out.push({ name: "bbox", value: state.bbox });
+  for (const value of state.via) out.push({ name: "via", value });
   if (state.active) out.push({ name: "fdpState", value: "ACTIVE" });
   return out;
 }
@@ -291,6 +306,7 @@ export function chips(state: SearchState): Chip[] {
 export function removeChip(state: SearchState, chip: Chip): SearchState {
   if (chip.name === "fdpState") return { ...state, active: false, page: 1 };
   if (chip.name === "bbox") return { ...state, bbox: "", page: 1 };
+  if (chip.name === "via") return toggleVia(state, chip.value);
   if (chip.name in state.dates) {
     const dates = { ...state.dates };
     delete dates[chip.name];

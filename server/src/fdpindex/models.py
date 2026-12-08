@@ -133,18 +133,31 @@ class IndexEntry(Base):
     served_from: Mapped[str | None] = mapped_column(String(255), nullable=True)
     server_country: Mapped[str | None] = mapped_column(String(2), nullable=True)
     # --- sources beyond FDPs (TASKS 12.2) ---
-    # "fdp", or "dcat": a DCAT catalogue, dump or loose record, read by fdpindex.dcat.
+    # "fdp"; "dcat": a DCAT catalogue, dump or loose record, read by fdpindex.dcat;
+    # "index": another index, read by fdpindex.hierarchy (TASKS 16.4).
     kind: Mapped[str] = mapped_column(
         String(8), nullable=False, default="fdp", server_default="fdp"
     )
     # A DCAT source's own rules of what to keep (TASKS 12.4); null: the network profile's.
     source_keep: Mapped[list[dict[str, Any]] | None] = mapped_column(JsonType, nullable=True)
+    # --- indexes of indexes (TASKS 16.4; kind "index": a child index) ---
+    # Registered with this index itself, by ping or by an administrator; False for an
+    # FDP or source the index knows only because a child index lists it.
+    direct: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    # The child index whose catalogue the copies come from: the index does not contact
+    # the FDP itself. Null for what the index reads itself.
+    through_uuid: Mapped[UUID | None] = mapped_column(
+        ForeignKey("index_entry.uuid", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         Index("ix_index_entry_state_permit", "state", "permit"),
         Index("ix_index_entry_url_key", "url_key"),
         Index("ix_index_entry_created_at", "created_at"),
         Index("ix_index_entry_next_check_at", "next_check_at"),
+        Index("ix_index_entry_through_uuid", "through_uuid"),
     )
 
     @validates("client_url")
@@ -227,6 +240,8 @@ class HarvestedNode(Base):
     # version is kept (TASKS 1.14); cleared when a harvest fetches it again.
     stale_since: Mapped[datetime | None] = mapped_column(AwareDateTime(), nullable=True)
     fetch_error: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    # A copy taken through a child index (TASKS 16.4): the child's catalogue record of it.
+    derived_from: Mapped[str | None] = mapped_column(String(2048), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("entry_uuid", "node_iri", name="uq_harvested_node_entry_iri"),
@@ -256,6 +271,71 @@ class SourceDocument(Base):
     fetched_at: Mapped[datetime] = mapped_column(AwareDateTime(), nullable=False, default=utcnow)
 
     __table_args__ = (UniqueConstraint("entry_uuid", "url", name="uq_source_document_entry_url"),)
+
+
+class ChildIndex(Base):
+    """A child index as its last reading left it (TASKS 16.3, 16.4; design note hierarchy).
+
+    One row per entry of kind ``index``, made by its first harvest. ``indexes`` is
+    the tree of indexes below it, as its directory says: ``{iri, title, parent}``
+    with ``parent`` null for its own children.
+    """
+
+    __tablename__ = "child_index"
+
+    entry_uuid: Mapped[UUID] = mapped_column(
+        ForeignKey("index_entry.uuid", ondelete="CASCADE"), primary_key=True
+    )
+    iri: Mapped[str] = mapped_column(String(2048), nullable=False)
+    directory: Mapped[str] = mapped_column(String(2048), nullable=False)
+    feed: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    # Option a of the design: the index reads the child's FDPs itself.
+    harvest_directly: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    indexes: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, nullable=False, default=list)
+    members: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Records left out: their chain names this index (a cycle) or is too long.
+    dropped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Reads of the feed: from ``read_since`` on, and a full one every so often.
+    read_since: Mapped[datetime | None] = mapped_column(AwareDateTime(), nullable=True)
+    last_full_at: Mapped[datetime | None] = mapped_column(AwareDateTime(), nullable=True)
+    reads_since_full: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    full_needed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # The read in progress: whether it is a full one.
+    reading_full: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class IndexMembership(Base):
+    """Which index lists an entry, and how deep (TASKS 16.4, 16.5).
+
+    One row per entry, child index it came through, and index along the way: an
+    FDP that a grandchild lists has a row for the child (depth 1) and one for the
+    grandchild (depth 2), both with the child as ``child_uuid``.
+    """
+
+    __tablename__ = "index_membership"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    member_uuid: Mapped[UUID] = mapped_column(
+        ForeignKey("index_entry.uuid", ondelete="CASCADE"), nullable=False
+    )
+    child_uuid: Mapped[UUID] = mapped_column(
+        ForeignKey("index_entry.uuid", ondelete="CASCADE"), nullable=False
+    )
+    index_iri: Mapped[str] = mapped_column(String(2048), nullable=False)
+    depth: Mapped[int] = mapped_column(Integer, nullable=False)
+    # What the child says (depth 1 only): the state, its record, when it read the root.
+    state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    record_iri: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(AwareDateTime(), nullable=True)
+    seen_at: Mapped[datetime] = mapped_column(AwareDateTime(), nullable=False, default=utcnow)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "member_uuid", "child_uuid", "index_iri", name="uq_index_membership_member_path"
+        ),
+        Index("ix_index_membership_index_iri", "index_iri"),
+        Index("ix_index_membership_child_uuid", "child_uuid"),
+    )
 
 
 class HarvestWalk(Base):

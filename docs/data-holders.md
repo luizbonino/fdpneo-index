@@ -54,6 +54,17 @@ select (its themes, keywords, publishers …). The FDP specification's checks
 do not apply to such a source; DCAT's advice and the network's requirements
 do.
 
+### Through another index
+
+If your FDP is listed by an index that is itself indexed by another (a
+thematic index under a network's, a regional catalogue under a national
+one), you need not register with the upper one: it copies your metadata
+through the index below, as that index harvested it, and does not contact
+your FDP. Your FDP's page there says *Via an index* and which. It is
+harvested as often as the index below harvests it, plus the upper index's
+own interval. Pinging the upper index directly makes it read your FDP
+itself from then on.
+
 ## What the index harvests
 
 Once accepted, the index **harvests** the FDP: it reads the FDP's own

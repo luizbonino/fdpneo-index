@@ -14,7 +14,9 @@ A test checks that every variable the server reads is listed here.
 |---|---|---|
 | `FDPINDEX_DATABASE_URL` | `postgresql+asyncpg://fdpindex:fdpindex@localhost:5432/fdpindex` | The PostgreSQL database |
 | `FDPINDEX_ENVIRONMENT` | `production` | `development` logs at debug level, as console text instead of JSON |
-| `FDPINDEX_PUBLIC_URL` | — | The public base URL: absolute IRIs in the VoID description, the catalogue feed's record IRIs, links in responses. Set it behind a proxy |
+| `FDPINDEX_PUBLIC_URL` | — | The public base URL: absolute IRIs in the VoID description, the catalogue feed's record IRIs, links in responses. Set it behind a proxy. An index is a child of another only with it set: it is the index's IRI |
+| `FDPINDEX_PARENT_INDEXES` | — | Comma-separated ping URLs (usually the root) of the indexes this index is a child of. It pings each with its public URL when it starts and every `FDPINDEX_PARENT_PING_DAYS` ([Indexes of indexes](administering.md#indexes-of-indexes)) |
+| `FDPINDEX_PARENT_PING_DAYS` | `7` | Days between pings of the parent indexes |
 | `FDPINDEX_AUTO_PERMIT` | `true` | The initial approval setting for new FDPs (then a setting) |
 | `FDPINDEX_DEPLOYMENT_PROFILE` | `default` | `ehds` for a European Health Data Space index: HealthDCAT-AP and DCAT-AP checked, a catalogue feed of HealthDCAT-AP records only, the HealthDCAT-AP search extension. Defaults only: every setting stays the administrator's ([Administering](administering.md#an-index-for-the-european-health-data-space)) |
 | `FDPINDEX_CORS_ORIGINS` | — | Comma-separated origins allowed to call the API from a browser |

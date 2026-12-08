@@ -196,6 +196,48 @@ state as `/index/entries` gives it (`IndexStateUnknown`, `Active`,
 `Inactive`, `Unreachable`, `Invalid`). The terms are proposed for the FAIR
 Data Point Ontology 2.1.
 
+### Indexes below this one
+
+An index registered as a child (`kind: index`, or found to be one when it
+pings) is read through its description and its feed. The directory and the
+feed then say how copies came:
+
+```turtle
+<https://index.example.org/#directory> dcat:catalog <https://child.example.org/#directory> .
+<https://child.example.org/> a fdp-o:FAIRDataPointIndex ;
+    dcat:servesDataset <https://child.example.org/#directory> .
+
+<https://index.example.org/#entry-91c0…> a dcat:CatalogRecord ;
+    foaf:primaryTopic <https://fdp.example.org/> ;
+    fdp-o:indexedVia <https://child.example.org/> .
+
+# A record of the feed
+<https://index.example.org/index/catalog/records/Xb…> a dcat:CatalogRecord ;
+    foaf:primaryTopic <https://fdp.example.org/dataset/1> ;
+    prov:hadPrimarySource <https://fdp.example.org/> ;
+    prov:wasDerivedFrom <https://fdp.example.org/dataset/1> ,
+                        <https://child.example.org/index/catalog/records/7Q…> ;
+    fdp-o:indexedVia <https://child.example.org/> .
+```
+
+Every feed record names the FDP or source it came from
+(`prov:hadPrimarySource`); a copy through a child also names the child's
+record and the indexes it came through. In the API:
+
+```
+GET /index/search?via=self                          # registered with this index itself
+GET /index/search?via=https://child.example.org/    # everything below that index
+GET /index/entries?via=https://child.example.org/   # what it lists
+GET /index/entries/{uuid}/memberships               # the indexes that list an entry
+GET /index/entries/info                             # indexes: the tree of indexes below
+```
+
+A search answers `indexes` (matches per index, nested by `parent`) once the
+index has a child. An entry says whether it was registered here (`direct`)
+and which child its copies come through (`through`); a child's entry has
+`childIndex` (what the last reading found). `options.harvestDirectly: true`
+makes the index read a child's FDPs itself.
+
 ## FDPs
 
 The directory, in the Java FAIR Data Point index's format:

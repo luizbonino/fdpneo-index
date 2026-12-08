@@ -50,6 +50,7 @@ class HealthScheduler:
                 await self._index.mark_expired(batch=self._batch)
                 await self._index.schedule_due_walks(batch=self._batch)
                 await self._index.schedule_health()
+                await self._index.ping_parents()
                 if self._benchmarks is not None:
                     await self._benchmarks.schedule()
             except asyncio.CancelledError:

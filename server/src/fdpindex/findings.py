@@ -303,7 +303,9 @@ def analyse(
 ) -> dict[str, Any]:
     """The health report of one FDP from its stored pages and the last walk, with the
     network profile's requirements when it has any (TASKS 15.9). ``kind`` ``dcat``: a
-    DCAT source, to which the FDP specification's findings do not apply (TASKS 12.6)."""
+    DCAT source, to which the FDP specification's findings do not apply (TASKS 12.6);
+    ``copied``: an FDP copied through a child index (TASKS 16.7), whose pages are the
+    child's copies, not the FDP's documents, so those findings are the child's to make."""
     fdp = kind == "fdp"
     allowed = {_origin(client_url), *(_origin(o) for o in origins)}
     expected = expectations or Expectations()
@@ -422,6 +424,7 @@ def analyse(
         },
         "complete": walk.complete,
         "notApplicable": [] if fdp else list(FINDINGS),
+        **({"copied": True} if kind == "copied" else {}),
     }
 
 

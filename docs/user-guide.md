@@ -65,6 +65,11 @@ sources, FAIR Data Points only, or DCAT sources only, with counts. An index
 may show DCAT sources apart: then search shows FAIR Data Points until you
 pick DCAT sources there.
 
+An index that indexes other indexes shows an **Index** filter: *This index
+directly* and each index below it, nested, with counts. Choosing an index
+includes everything below it; choose several to combine them. FDPs that an
+index below lists carry *Via an index* in the directory.
+
 The filters at the side count, for each value, how many results it would
 give. Ticking two values of one filter shows resources with either; ticks in
 different filters must all hold. Every active filter shows as a chip above

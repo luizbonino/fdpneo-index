@@ -66,7 +66,13 @@ export const en = {
     },
     permitFilter: "Show",
     kindFilter: "Kind",
-    kinds: { all: "All kinds", fdp: "FAIR Data Points", dcat: "DCAT sources" },
+    kinds: { all: "All kinds", fdp: "FAIR Data Points", dcat: "DCAT sources", index: "Indexes" },
+    viaFilter: "Listed by",
+    via: { all: "Any index", self: "This index itself" },
+    indexBadge: "Index",
+    indexBadgeTitle: "Another index of FAIR Data Points, which this index reads",
+    through: "Via an index",
+    throughTitle: "Listed by a child index; its metadata is copied through that index",
     byStatus: "By status",
     columns: {
       fdp: "FAIR Data Point",
@@ -200,14 +206,20 @@ export const en = {
     kinds: {
       fdp: "A FAIR Data Point",
       dcat: "A DCAT catalogue or record",
+      index: "Another index",
     },
     kindHelp: {
       fdp: "A server that implements the FAIR Data Point specification. It can also announce itself by ping.",
       dcat: "A data portal's catalogue, a DCAT file (gzip too), or the address of a single dataset, distribution or catalogue in RDF. The index follows DCAT's links down from it. An administrator approves it before it is harvested.",
+      index:
+        "Another index of FAIR Data Points that publishes its FDPs and their metadata (an FDPneo Index, for example). This index reads its catalogue and does not contact its FDPs. An administrator approves it before it is read.",
     },
     dcatAddressLabel: "Address of the catalogue, file or record",
     dcatNowHelp:
       "Enter the address of a DCAT catalogue, file or single record. The index reads it straight away and tells you what it found; an administrator approves it before it is harvested.",
+    indexAddressLabel: "Address of the index",
+    indexNowHelp:
+      "Enter the root address of another index. The index checks that it describes itself as an index; an administrator approves it before its FDPs are read.",
     add: "Register and check",
     checking: "Checking…",
     added: "Added {url}; checking it in the background.",
@@ -814,6 +826,11 @@ export const en = {
     sourceKindHelp:
       "FAIR Data Points describe themselves and their metadata as the FDP specification asks. DCAT sources are data portals, catalogues and single records that publish DCAT without being FAIR Data Points.",
     sourceKinds: { all: "All sources", fdp: "FAIR Data Points", dcat: "DCAT sources" },
+    indexes: {
+      title: "Index",
+      help: "Which index lists what you find: this index directly, or an index below it (with everything below that one). Choose several to combine them.",
+      self: "This index directly",
+    },
     sourceFacet: "Source",
     sourceFacetHelp: "The FAIR Data Point or DCAT source the metadata was harvested from.",
     dcatBadge: "DCAT",
@@ -1090,6 +1107,8 @@ export const en = {
     failuresTitle: "Pages that could not be read",
     notApplicable:
       "This is a DCAT source: the checks against the FDP specification (LDP containers and their links, catalogues without children) do not apply.",
+    copied:
+      "These are copies taken through a child index, which reads the FDP itself: the checks against the FDP specification and the failed pages are the child's to report.",
     failures: {
       "not-found": "Not found (404, 410)",
       "http-error": "Other HTTP errors",
@@ -1239,6 +1258,43 @@ export const en = {
     runHelp:
       "A record of this FDP, by its address; empty: the FDP itself. It goes before scheduled work.",
     queued: "No run queued | One run queued | {n} runs queued",
+  },
+  hierarchy: {
+    stateHelp: {
+      ACTIVE: "Described itself as an index at a recent check.",
+      INVALID: "Answered, but did not describe itself as an index (fdp-o:FAIRDataPointIndex).",
+    },
+    stateThrough: "As the child index that lists it last found it.",
+    copiesUnder:
+      "Its copies are kept under the FDPs and sources it lists, and their pages show them.",
+    optionsThrough:
+      "Copied through a child index: the child harvests it, so this index's harvest options do not apply.",
+    title: "Child index",
+    lead: "This index reads the child's catalogue and directory; it does not contact the FDPs the child lists.",
+    notRead: "Not read yet: the child is read once it is accepted.",
+    iri: "Index IRI",
+    members: "Lists",
+    membersCount: "{n} FDP or source | {n} FDPs and sources",
+    dropped: "Left out",
+    droppedHelp: "Listed through this index itself (a cycle) or more than five indexes deep.",
+    feed: "Catalogue feed",
+    noFeed: "It publishes none: switch on search there, or read its FDPs directly.",
+    lastFullRead: "Last full read",
+    never: "Not yet",
+    below: "Indexes below it",
+    itsFdps: "Its FDPs",
+    search: "Search its records",
+    directly: "Harvest its FDPs directly",
+    directlyHelp:
+      "This index then checks and harvests the child's FDPs itself, with its own freshness and checks, instead of copying them through the child. It contacts the FDPs.",
+    directlyOn: "Its FDPs are read by this index now.",
+    directlyOff: "Its FDPs are copied through it again.",
+    listedBy: "Listed by",
+    copiedThrough: "Copied through {index}: this index does not contact it.",
+    alsoListed: "Registered here, and also listed by these indexes.",
+    readHere: "Read by this index itself, and listed by these indexes.",
+    child: "a child of this index",
+    deeper: "{n} levels down",
   },
   sources: {
     stateHelp: {

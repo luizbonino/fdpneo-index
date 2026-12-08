@@ -74,7 +74,14 @@ export interface EntryOptions {
   harvestOrigins?: string[] | null;
   /** A DCAT source's own rules of what to keep; null: the network profile's (TASKS 12.4). */
   sourceKeep?: KeepRule[] | null;
+  /** A child index's FDPs read by this index itself, not copied through it (TASKS 16.7). */
+  harvestDirectly?: boolean;
 }
+
+/** An index below this one (TASKS 16.6): a child (uuid set) or further down (parent set). */
+export type IndexNode = Schemas["IndexTreeView"];
+/** An index that lists an entry (TASKS 16.6). */
+export type Membership = Schemas["MembershipView"];
 
 /** One rule of what a DCAT source keeps (TASKS 12.4). */
 export type KeepRule = Schemas["KeepRule"];
@@ -99,7 +106,7 @@ export const WEBHOOK_EVENTS: WebhookEvent[] = [
   "EntryExpired",
 ];
 
-export type SourceKindName = "fdp" | "dcat";
+export type SourceKindName = "fdp" | "dcat" | "index";
 
 export interface EntryQuery {
   state?: string;
@@ -108,8 +115,10 @@ export interface EntryQuery {
   sort?: string;
   page?: number;
   size?: number;
-  /** "fdp" or "dcat": one kind of source only (TASKS 12.5). */
+  /** "fdp", "dcat" or "index": one kind only (TASKS 12.5, 16.4). */
   kind?: string;
+  /** "self", or an index's IRI: what that index lists (TASKS 16.6). */
+  via?: string;
 }
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -126,13 +135,16 @@ export const api = {
 
   entries: (q: EntryQuery) =>
     request<EntryPage>(
-      `/index/entries${query({ state: q.state, permit: q.permit, q: q.q, sort: q.sort, page: q.page, size: q.size, kind: q.kind })}`,
+      `/index/entries${query({ state: q.state, permit: q.permit, q: q.q, sort: q.sort, page: q.page, size: q.size, kind: q.kind, via: q.via })}`,
     ),
   stats: (days: number) => request<Statistics>(`/index/stats${query({ days })}`),
   counts: (permit = "accepted") =>
-    request<{ entriesCount: Record<string, number>; kinds?: Record<string, number> }>(
-      `/index/entries/info${query({ permit })}`,
-    ),
+    request<{
+      entriesCount: Record<string, number>;
+      kinds?: Record<string, number>;
+      indexes?: IndexNode[];
+    }>(`/index/entries/info${query({ permit })}`),
+  memberships: (uuid: string) => request<Membership[]>(`/index/entries/${uuid}/memberships`),
   entry: (uuid: string) => request<EntryDetail>(`/index/entries/${uuid}`),
   entryHealth: (uuid: string) => request<MetadataHealth | null>(`/index/entries/${uuid}/health`),
   healthTable: () => request<HealthRow[]>("/index/health"),
@@ -172,7 +184,8 @@ export const api = {
   startCheck: (clientUrl: string) =>
     request<Check>("/index/checks", { method: "POST", body: { clientUrl } }),
   check: (id: string) => request<Check>(`/index/checks/${id}`),
-  /** `kind`: "fdp", or "dcat" for a DCAT catalogue, dump or record (TASKS 12.7). */
+  /** `kind`: "fdp"; "dcat" for a DCAT catalogue, dump or record (TASKS 12.7); "index" for
+   * another index (TASKS 16.4). */
   register: (clientUrl: string, kind: SourceKindName = "fdp") =>
     request<Registration>("/index/register", { method: "POST", body: { clientUrl, kind } }),
   createEntry: (

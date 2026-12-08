@@ -154,14 +154,16 @@ const verdict = computed(() => {
         {{
           kind === "dcat"
             ? t("register.dcatNowHelp")
-            : session.isAdmin
-              ? t("register.adminHelp")
-              : t("register.nowHelp")
+            : kind === "index"
+              ? t("register.indexNowHelp")
+              : session.isAdmin
+                ? t("register.adminHelp")
+                : t("register.nowHelp")
         }}
       </p>
       <fieldset class="kinds">
         <legend>{{ t("register.kindLabel") }}</legend>
-        <label v-for="option in ['fdp', 'dcat'] as const" :key="option" class="kind">
+        <label v-for="option in ['fdp', 'dcat', 'index'] as const" :key="option" class="kind">
           <input v-model="kind" type="radio" name="register-kind" :value="option" />
           <span>
             <strong>{{ t(`register.kinds.${option}`) }}</strong>
@@ -172,7 +174,11 @@ const verdict = computed(() => {
       <form class="add" @submit.prevent="add">
         <div class="field">
           <label for="fdp-address">{{
-            kind === "dcat" ? t("register.dcatAddressLabel") : t("register.addressLabel")
+            kind === "dcat"
+              ? t("register.dcatAddressLabel")
+              : kind === "index"
+                ? t("register.indexAddressLabel")
+                : t("register.addressLabel")
           }}</label>
           <input
             id="fdp-address"
@@ -181,7 +187,11 @@ const verdict = computed(() => {
             type="url"
             required
             :placeholder="
-              kind === 'dcat' ? 'https://portal.example.org/catalog.ttl' : 'https://fdp.example.org'
+              kind === 'dcat'
+                ? 'https://portal.example.org/catalog.ttl'
+                : kind === 'index'
+                  ? 'https://index.example.org/'
+                  : 'https://fdp.example.org'
             "
             :aria-invalid="!!error"
             aria-describedby="fdp-address-error"

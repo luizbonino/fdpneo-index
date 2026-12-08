@@ -15,7 +15,7 @@ package `org.fairdatateam.fairdatapoint.index`, `FDP_INDEX=true`) and its client
 
 ## Summary
 
-87 of 115 tasks are done and 3 are in progress (19 November 2026). "Done"
+157 of 158 tasks are done (8 December 2026); 12.9 waits for a request. "Done"
 counts `[x]`, and "partly" counts `[~]`. Small leftovers noted under a done
 task are listed in the last column.
 
@@ -37,8 +37,8 @@ task are listed in the last column.
 | 13 Internationalisation | Every string translatable, locale switching, first translations, multilingual admin texts | 6/6 | – | – | ✅ Done | – |
 | 14 Documentation | Guides per audience (seekers, data holders, administrators, operators, integrators, agent builders), a docs site | 9/9 | – | – | ✅ Done | – |
 | 15 Statistics and provenance | A Statistics page with counts over time and maps; harvest provenance in PROV-O; metadata health and complete harvests | 14/14 | – | – | ✅ Done | – |
-| 16 Indexes of indexes | An index that indexes FDPs and other indexes; search everything or one index's FDPs | 2/8 | – | 6 | 🟨 In progress | 16.3 to 16.8 |
-| **Total** | | **151/158** | **–** | **7** | | |
+| 16 Indexes of indexes | An index that indexes FDPs and other indexes; search everything or one index's FDPs | 8/8 | – | – | ✅ Done | – (the FDP-O terms are a local draft, not yet proposed) |
+| **Total** | | **157/158** | **–** | **1** | | |
 
 ## Phase 0 — Foundations
 
@@ -280,9 +280,9 @@ catalogues. Visitors search everything, or the FDPs of one index.
 
 - [x] 16.1 Design: how a parent takes a child, registration, which FDPs enter, depth and cycles, scope, checks, terms — *done: [`docs/design/hierarchy.md`](docs/design/hierarchy.md), the seven recommendations agreed 2026-12-03 (copies through the child's catalogue, with direct harvests as a per-child option; children ping and wait for an administrator; all the child accepts, minus FDPs left out; every level below, cycles cut; an Index facet; the parent's verdict; FDP-O terms)*
 - [x] 16.2 What every index publishes — *done: `GET /` in RDF on request (`fdpindex.catalog.directory`): the index (`fdp-o:FAIRDataPointIndex`, `dcat:DataService`), its directory `#directory` listing the FDPs visitors can see with `dcat:service` and a record each with `fdp-o:indexState`, `dct:issued`, `fdp-o:fetchedAt`; FDP roots in the feed and OAI-PMH (`dcat:service`, typed `dcat:DataService` as `dcat:service` entails); `since` on the feed. FDP-O draft: `fdp-o:IndexState` and its five states, `fdp-o:indexState`, `fdp-o:indexedVia`, the index as a metadata service (local branch, commit bdbb793). The chain of derivation needs a child to copy from: 16.4*
-- [ ] 16.3 Child indexes read through the DCAT reader of 12.3, with what is particular to an index (its directory, states, its own children)
-- [ ] 16.4 The index kind: probe, ping and registration, membership, harvests of a child (with the chain of derivation: `prov:wasDerivedFrom` the child's record, `fdp-o:indexedVia` the child), leaving out FDPs
-- [ ] 16.5 One entry per FDP across direct and indirect paths; cycles
-- [ ] 16.6 Scope: the Index facet, `?via=`, the directory filter, the child index's page, the membership in SPARQL
-- [ ] 16.7 Checks below a child; the option to harvest a child's FDPs directly
-- [ ] 16.8 Documentation: administering hierarchies, data holders, API
+- [x] 16.3 Child indexes read through the DCAT reader of 12.3, with what is particular to an index (its directory, states, its own children) — *done: `fdpindex.hierarchy`: `describe` reads an index's `GET /` (the index, its directory and feed, the FDPs and sources it lists with state, `fetchedAt` and `indexedVia`, the tree of indexes below); `read_feed_page` splits a feed page into copies with the DCAT reader's skolemising and closure (a dataset's distributions with it), attributed by `prov:hadPrimarySource`; `read_feed` pages through Hydra on the feed's own site, within a run's time and bytes*
+- [x] 16.4 The index kind: probe, ping and registration, membership, harvests of a child (with the chain of derivation: `prov:wasDerivedFrom` the child's record, `fdp-o:indexedVia` the child), leaving out FDPs — *done: `kind: index` (registered, or found by any retrieval; a pinged one waits for an administrator); `child_index` and `index_membership`, `index_entry.direct`/`through_uuid`, `harvested_node.derived_from` (migration 0025); the child's harvest syncs what it lists (new entries accepted, through the child, with its state) and reads the feed, `since` the last read with a full read every seventh and when FDPs change hands, as a walk over runs; copies kept per FDP, the full read removes the rest; `FDPINDEX_PARENT_INDEXES` pings parents; feed records name `prov:hadPrimarySource`, copies `prov:wasDerivedFrom` the child's record and `fdp-o:indexedVia`; the directory lists child indexes and the tree below; leaving out = rejecting, which the child's reads keep*
+- [x] 16.5 One entry per FDP across direct and indirect paths; cycles — *done: one entry per URL; registered here (a ping or a registration, not a "check now") wins and is read here; between children, the one that read it more than a day more recently; released when no child lists it; what comes back through this index's own IRI, or deeper than five, is dropped and counted*
+- [x] 16.6 Scope: the Index facet, `?via=`, the directory filter, the child index's page, the membership in SPARQL — *done: search `via` (self or an index IRI, everything below it) and `indexes` counts nested by parent; directory `via`, `/index/entries/{uuid}/memberships`, the tree in `/index/entries/info`; SPARQL's provenance graph: `<index> dcat:servesDataset <directory>`, `<directory> dcat:service <fdp>`; client: Index filter, Listed by filter and chips, the child's page, Listed by on an FDP's page*
+- [x] 16.7 Checks below a child; the option to harvest a child's FDPs directly — *done: health of copies with the FDP specification's checks not applicable (`copied`), conformance and benchmarks on the copies against this index's profile; `options.harvestDirectly` (the parent checks and walks them; switching back copies them again)*
+- [x] 16.8 Documentation: administering hierarchies, data holders, API — *done: Administering (Indexes of indexes), Data holders (Through another index), API (Indexes below this one), User guide, Configuration*

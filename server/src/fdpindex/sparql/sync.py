@@ -7,7 +7,11 @@ records them and a background loop applies them, coalescing bursts:
 * removals reconcile the store's graphs against the accepted entries;
 * the entries graph is rewritten after any entry change;
 * the provenance graph, the latest harvest of every accepted FDP, is
-  rewritten after a walk ends or an FDP leaves (TASKS 15.3);
+  rewritten after a walk ends or an FDP leaves (TASKS 15.3); it also says
+  which index lists which FDP (TASKS 16.6): each index below this one serves
+  a directory (``dcat:servesDataset``) that lists the FDPs below it
+  (``dcat:service``; DCAT sources ``dcat:resource``), as that index's own
+  description says;
 * the VoID description is regenerated at most every ``void_interval``
   seconds, because counting partitions reads the whole store.
 
@@ -24,16 +28,20 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 import structlog
-from rdflib import Graph
+from rdflib import RDF, Graph, Literal, URIRef
+from rdflib.namespace import DCTERMS
 from sqlalchemy import func, select
 
 from fdpindex.db import utcnow
+from fdpindex.hierarchy import DCAT, FDPO
 from fdpindex.models import (
+    ChildIndex,
     ConformanceResult,
     EntryPermit,
     HarvestedNode,
     HarvestRecord,
     IndexEntry,
+    IndexMembership,
 )
 from fdpindex.provenance import describe_harvest, describe_index
 from fdpindex.service import IndexChange, api_state
@@ -296,11 +304,54 @@ class SparqlSync:
                 )
             ).all()
 
+            listed = (
+                await session.execute(
+                    select(
+                        IndexMembership.index_iri,
+                        IndexEntry.kind,
+                        IndexEntry.repository_uri,
+                        IndexEntry.client_url,
+                    )
+                    .join(IndexEntry, IndexEntry.uuid == IndexMembership.member_uuid)
+                    .where(IndexEntry.permit == EntryPermit.ACCEPTED)
+                    .distinct()
+                )
+            ).all()
+            children = (
+                await session.execute(
+                    select(ChildIndex, IndexEntry.repository_metadata)
+                    .join(IndexEntry, IndexEntry.uuid == ChildIndex.entry_uuid)
+                    .where(IndexEntry.permit == EntryPermit.ACCEPTED)
+                )
+            ).all()
+
         def render() -> str:
             graph = Graph()
             describe_index(graph, self._base, self._title)
             for record, client_url in rows:
                 describe_harvest(graph, record, fdp=str(client_url), base=self._base)
+            directories: dict[str, str] = {}
+            for child, metadata in children:
+                nodes = [
+                    {
+                        "iri": child.iri,
+                        "title": (metadata or {}).get("title"),
+                        "directory": child.directory,
+                    },
+                    *(child.indexes or []),
+                ]
+                for node in nodes:
+                    iri = str(node["iri"])
+                    directory = str(node.get("directory") or f"{iri}#directory")
+                    directories.setdefault(iri, directory)
+                    graph.add((URIRef(iri), RDF.type, FDPO.FAIRDataPointIndex))
+                    graph.add((URIRef(iri), DCAT.servesDataset, URIRef(directory)))
+                    if node.get("title"):
+                        graph.add((URIRef(iri), DCTERMS.title, Literal(str(node["title"]))))
+            for index, kind, repository, client_url in listed:
+                directory = URIRef(directories.get(str(index), f"{index}#directory"))
+                link = DCAT.service if kind == "fdp" else DCAT.resource
+                graph.add((directory, link, URIRef(str(repository or client_url))))
             return graph.serialize(format="nt")
 
         text = await asyncio.to_thread(render)

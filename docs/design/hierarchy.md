@@ -1,7 +1,8 @@
 # Indexes of indexes (TASKS 16.1)
 
-Status: **decided** (2026-12-03): the seven recommendations of §6 were
-agreed. 16.2 is built (§8); 16.3 to 16.8 are open.
+Status: **built** (2026-12-08): the seven recommendations of §6 were
+agreed on 2026-12-03; 16.2 to 16.8 are built (§8), with the deviations
+listed there.
 
 ## 1. Why
 
@@ -255,3 +256,58 @@ non-FDP sources; "sources" or "FDPs" in the wording) touch this design too.
   also an `fdp-o:MetadataService`.
 - The chain of derivation (§4.2, third point) needs a child to copy from and
   comes with 16.4.
+
+**16.3 to 16.8 (2026-12-08).**
+
+- `fdpindex.hierarchy` reads a child: `describe` (its `GET /`), and
+  `read_feed`/`read_feed_page` (its catalogue feed, split per resource with
+  the DCAT reader's skolemising and closure; a dataset's distributions go
+  with it). The service's child harvest syncs what the child lists, then
+  reads the feed as a walk over runs (`HarvestWalk.queue` holds the next
+  page), `since` the start of the last complete read less five minutes, and
+  whole every seventh read (`FULL_READ_EVERY`) and whenever an FDP changed
+  hands. Only a complete full read removes copies.
+- Storage as §4.4: `index_entry.kind = "index"`, `direct` (registered here)
+  and `through_uuid` (the child its copies come from), `child_index`,
+  `index_membership (member, child, index IRI, depth, the child's state,
+  record and fetchedAt)`, `harvested_node.derived_from` (migration 0025).
+  Copies are keyed by the resource's IRI, as DCAT sources are.
+- **Attribution** (not in §4): every feed record says which FDP or source
+  it came from, `prov:hadPrimarySource` the FDP as the directory names it,
+  so a parent (and a grandparent) knows whose copy a record is. A copy the
+  child took through its own child adds `prov:wasDerivedFrom` that child's
+  record and `fdp-o:indexedVia` the chain. A record naming no source is
+  stored under the child's own entry.
+- **Two children** (§4.4 said the copy with the more recent `fetchedAt`
+  wins, per copy): per FDP, the child it came through first keeps it,
+  unless another child's directory says it read the FDP more than a day
+  more recently. Comparing copy by copy would mix two children's walks in
+  one FDP.
+- **Registered here**: a ping from the FDP or a registration makes an
+  entry `direct` and read here; an administrator's "check now" on a copied
+  FDP checks it but does not.
+- **States** (§4.7): ACTIVE and INACTIVE from the child are both valid
+  here, told apart by this index's own valid duration from the child's
+  `fetchedAt`. Copied entries are not checked by this index's sweep.
+- **SPARQL** (§4.6 proposed `<fdp> fdp-o:indexedVia <child>`): FDP-O 2.1
+  puts `fdp-o:indexedVia` on a catalogue record, which the feed and the
+  directory carry. The provenance graph states membership as the child's
+  own directory does: `<index> dcat:servesDataset <directory>`, `<directory>
+  dcat:service <fdp>` (`dcat:resource` for a DCAT source), for every index
+  below this one.
+- **Checks** (§4.7): reports of copies mark the FDP specification's findings
+  not applicable and say they are copies (`copied`); the walk's failures
+  are the child's. Declared conformance still fetches the profiles records
+  name from the FDP's site, as for any record: the parent's verdict needs
+  them.
+- **API**: memberships are their own endpoint
+  (`/index/entries/{uuid}/memberships`) rather than part of an entry's
+  detail; the tree of indexes is in `/index/entries/info`.
+- A child pings its parents (`FDPINDEX_PARENT_INDEXES`, every
+  `FDPINDEX_PARENT_PING_DAYS`, 7) with its public URL, which it needs.
+- Tried on two local indexes on PostgreSQL: the parent copied the 74
+  resources of the child's three sources (data.gov.ie filtered, a loose EU
+  portal dataset, the FAIR Data Point Index) in one page, without contacting
+  them, with search counts equal to the child's; the next read asked only
+  for what changed.
+

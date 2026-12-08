@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import random
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
@@ -46,10 +48,23 @@ from fdpindex.dcat import (
 from fdpindex.durations import format_duration
 from fdpindex.errors import BadRequest, NotFound, PingDenied, RateLimited
 from fdpindex.findings import Page, WalkSummary, analyse, page_key, read_page
-from fdpindex.harvest import HarvestResult, KnownNode, harvest
+from fdpindex.harvest import HarvestedGraph, HarvestResult, KnownNode, harvest, serialise
+from fdpindex.hierarchy import (
+    Copy,
+    Description,
+    FeedRead,
+    Member,
+    depths,
+    describe,
+    feed_url,
+    index_tree,
+    read_feed,
+    via_condition,
+)
 from fdpindex.models import (
     BenchmarkPlan,
     BenchmarkResult,
+    ChildIndex,
     Concept,
     EntryPermit,
     EntryState,
@@ -59,12 +74,20 @@ from fdpindex.models import (
     HarvestRecord,
     HarvestWalk,
     IndexEntry,
+    IndexMembership,
     MetadataHealth,
     SourceDocument,
 )
 from fdpindex.network import NetworkProfile
 from fdpindex.outbound import OutboundError
-from fdpindex.rdf import ACCEPT, RdfParseError, extract_repository_metadata, parse_rdf
+from fdpindex.provenance import index_iri
+from fdpindex.rdf import (
+    ACCEPT,
+    RdfParseError,
+    RepositoryMetadata,
+    extract_repository_metadata,
+    parse_rdf,
+)
 from fdpindex.selection import KeepRule, Selection, build
 from fdpindex.urls import url_key
 
@@ -93,6 +116,9 @@ HEALTH_BATCH = 2000
 EVENTS_IN_DETAIL = 10
 
 API_STATES = ("UNKNOWN", "ACTIVE", "INACTIVE", "UNREACHABLE", "INVALID")
+KIND_NAMES = {"fdp": "an FDP", "dcat": "a DCAT source", "index": "an index"}
+# A child's feed is read whole after this many reads of what changed (hierarchy §4.2).
+FULL_READ_EVERY = 7
 
 
 def api_state(entry: IndexEntry, valid_threshold: datetime) -> str:
@@ -162,6 +188,8 @@ class Retrieval:
     # Who answered (TASKS 15.4): the host after redirects, and its address's country.
     served_from: str | None = None
     server_country: str | None = None
+    # "index" when the URL described an index (TASKS 16.4), whatever was asked for.
+    kind: str | None = None
 
 
 def _read_pages(
@@ -234,6 +262,37 @@ def _instant(moment: datetime | None) -> str | None:
     return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
+def _serialise_copies(copies: dict[str, Copy]) -> dict[str, HarvestedGraph]:
+    return {iri: serialise(copy.graph, iri) for iri, copy in copies.items()}
+
+
+CHILD_STATES = {
+    "ACTIVE": EntryState.VALID,
+    "INACTIVE": EntryState.VALID,
+    "UNREACHABLE": EntryState.UNREACHABLE,
+    "INVALID": EntryState.INVALID,
+}
+
+
+def _apply_child_state(entry: IndexEntry, member: Member, now: datetime) -> None:
+    """What a child says of an FDP it reads for the index (design note hierarchy §4.7):
+    its state and when the child last read its root. ACTIVE and INACTIVE are both
+    valid here, told apart by the index's own valid duration from that moment."""
+    entry.state = CHILD_STATES.get(member.state, EntryState.UNKNOWN)
+    fetched = member.fetched_at or (now if member.state == "ACTIVE" else None)
+    if fetched is not None:
+        entry.last_retrieval_at = fetched
+        if entry.state is EntryState.VALID:
+            entry.last_success_at = fetched
+            entry.expired_at = None
+    entry.repository_uri = member.iri
+    metadata = {"title": member.title} if member.title else {}
+    if member.dcat_type:
+        metadata["dcatType"] = member.dcat_type
+    entry.repository_metadata = metadata
+    entry.updated_at = now
+
+
 def _harvest_due(entry: IndexEntry, now: datetime) -> bool:
     """The entry's own harvest interval has passed since its last harvest (TASKS 4.7)."""
     if not entry.harvest_interval_seconds:
@@ -294,9 +353,16 @@ class IndexService:
         geoip: GeoIp | None = None,
         public_url: str | None = None,
         dcat_dump_max_bytes: int = 50 * 1024 * 1024,
+        parent_indexes: list[str] | None = None,
+        parent_ping_seconds: float = 7 * 24 * 3600,
     ) -> None:
         self._session_factory = session_factory
         self._public_url = public_url
+        # The index's own IRI, which a child's chain names when it comes back (a cycle).
+        self.own_iri = index_iri(public_url) if public_url else None
+        self._parents = list(parent_indexes or [])
+        self._parent_ping_seconds = parent_ping_seconds
+        self._parents_pinged: dict[str, float] = {}
         self._dcat_dump_max_bytes = dcat_dump_max_bytes
         self._geoip = geoip
         self._settings = settings
@@ -420,22 +486,29 @@ class IndexService:
         client_url: str,
         settings: IndexSettings,
         kind: str | None = None,
+        *,
+        claim: bool = True,
     ) -> tuple[IndexEntry, bool]:
         """The entry of ``client_url``, created when missing.
 
         ``kind`` is what a registration asks for (a ping asks for nothing; a new
         entry is then an FDP). A DCAT source always waits for an administrator
         (design note sources, decision 5), whatever the approval policy.
+        ``claim``: a ping or a registration, which makes an entry known through a
+        child index one registered here; an administrator's "check now" does not.
         """
         now = utcnow()
         entry = await _known_entry(session, client_url)
         if entry is not None:
             if kind is not None and entry.kind != kind:
-                raise BadRequest(
-                    f"{client_url} is already registered as "
-                    + ("a DCAT source" if entry.kind == "dcat" else "an FDP")
-                )
+                raise BadRequest(f"{client_url} is already registered as {KIND_NAMES[entry.kind]}")
             entry.updated_at = now
+            if claim and not entry.direct:
+                # Known through a child index, now registered here: the index reads it
+                # itself from now on (TASKS 16.5).
+                entry.direct = True
+                entry.through_uuid = None
+                entry.next_check_at = None
             return entry, False
         kind = kind or "fdp"
         entry = IndexEntry(
@@ -475,8 +548,10 @@ class IndexService:
         async with self._session_factory() as session, session.begin():
             entry_id: UUID | None = None
             if client_url is not None:
-                entry, new_entry = await self._store_entry(session, client_url, settings, kind)
-                if new_entry and kind == "dcat":
+                entry, new_entry = await self._store_entry(
+                    session, client_url, settings, kind, claim=kind is not None
+                )
+                if new_entry and kind in ("dcat", "index"):
                     entry.permit = EntryPermit.ACCEPTED  # an administrator registered it
                 entry_id = entry.uuid
             event = Event(
@@ -645,11 +720,24 @@ class IndexService:
             graph = await asyncio.to_thread(parse_rdf, body, media, client_url)
         except RdfParseError:
             return Retrieval(EntryState.INVALID, "Cannot parse metadata", None, recorded)
-        repository = (
-            root_metadata(graph, client_url)
-            if dcat
-            else extract_repository_metadata(graph, client_url)
-        )
+        detected: str | None = None
+        repository: RepositoryMetadata | None
+        index = None if dcat else describe(graph, client_url, own=self.own_iri)
+        if index is not None:
+            # An index (TASKS 16.4): it says so at its root, pinged or registered as anything.
+            detected = "index"
+            repository = RepositoryMetadata(index.iri, index.metadata())
+        elif kind == "index":
+            return Retrieval(
+                EntryState.INVALID,
+                "Not an index: no fdp-o:FAIRDataPointIndex at this URL",
+                None,
+                recorded,
+            )
+        elif dcat:
+            repository = root_metadata(graph, client_url)
+        else:
+            repository = extract_repository_metadata(graph, client_url)
         if repository is None:
             reason = "No DCAT resource found" if dcat else "Repository not found in metadata"
             return Retrieval(EntryState.INVALID, reason, None, recorded)
@@ -668,6 +756,7 @@ class IndexService:
             last_modified=(response.headers.get("last-modified") or [None])[0],
             served_from=served_from,
             server_country=server_country,
+            kind=detected,
         )
 
     async def _finish_retrieval(
@@ -701,6 +790,9 @@ class IndexService:
                 previous = entry.state
                 payload["exchange"] = result.exchange
                 payload["metadata"] = result.metadata
+                if result.kind == "index" and entry.kind != "index":
+                    await self._became_index(session, entry, event)
+                    payload["kind"] = "index"
                 changed = self._apply(
                     entry, result, scheduled=scheduled, threshold=check.failure_threshold
                 )
@@ -744,6 +836,18 @@ class IndexService:
             self._notify(IndexChange("entries"))
         if harvest_entry is not None:
             self.schedule_harvest(harvest_entry)
+
+    @staticmethod
+    async def _became_index(session: AsyncSession, entry: IndexEntry, event: Event) -> None:
+        """A URL that describes an index (TASKS 16.4). One ping of an index brings many
+        FDPs, so one that came by ping waits for an administrator whatever the approval
+        policy (design note hierarchy, decision 2)."""
+        entry.kind = "index"
+        trigger = await session.get(Event, event.triggered_by) if event.triggered_by else None
+        by_admin = trigger is not None and trigger.type is EventType.ADMIN_TRIGGER
+        if not by_admin and entry.permit is EntryPermit.ACCEPTED:
+            entry.permit = EntryPermit.PENDING
+        log.info("entry_is_index", client_url=entry.client_url, by_admin=by_admin)
 
     @staticmethod
     def _apply(entry: IndexEntry, result: Retrieval, *, scheduled: bool, threshold: int) -> bool:
@@ -800,6 +904,8 @@ class IndexService:
                 .where(
                     IndexEntry.permit.in_(check.permits),
                     or_(IndexEntry.next_check_at.is_(None), IndexEntry.next_check_at <= now),
+                    # Copied through a child index: the child checks it (TASKS 16.4).
+                    IndexEntry.through_uuid.is_(None),
                     ~busy,
                 )
                 .order_by(IndexEntry.next_check_at.asc().nulls_first())
@@ -894,13 +1000,16 @@ class IndexService:
         clear_country: bool = False,
         budget: dict[str, Any] | None = None,
         source_keep: list[dict[str, Any]] | None = None,
+        harvest_directly: bool | None = None,
     ) -> IndexEntry:
         """Directory only (no harvest), the entry's own harvest interval, and its country.
 
         ``budget`` holds the keys given of ``run_pages``, ``walk_pages`` and
         ``origins`` (TASKS 15.7); ``None`` as a value returns to the default.
         ``source_keep``: a DCAT source's own rules (TASKS 12.4); ``[]`` returns to
-        the network profile's. They apply from the next harvest.
+        the network profile's. They apply from the next harvest. ``harvest_directly``:
+        a child index's FDPs are read by the index itself, not copied through the
+        child (TASKS 16.7, option a of the design); it applies at once.
         """
         async with self._session_factory() as session, session.begin():
             entry = await session.get(IndexEntry, entry_id)
@@ -921,10 +1030,73 @@ class IndexService:
                 setattr(entry, f"harvest_{key}", value or None)
             if source_keep is not None:
                 entry.source_keep = source_keep or None
+            switched = harvest_directly is not None and await self._switch_directly(
+                session, entry, harvest_directly
+            )
+        if switched:
+            await self.harvest_entry(entry_id)
         if stop_harvest:
             # Directory only: what was harvested leaves search and SPARQL.
             await self.delete_harvested(entry_id)
         return await self.get_entry(entry_id)
+
+    @staticmethod
+    async def _switch_directly(session: AsyncSession, entry: IndexEntry, directly: bool) -> bool:
+        """Read a child's FDPs here, or copy them through it again; whether it changed."""
+        if entry.kind != "index":
+            raise BadRequest("Only a child index's FDPs can be harvested directly")
+        child = await session.get(ChildIndex, entry.uuid)
+        if child is None:
+            child = ChildIndex(
+                entry_uuid=entry.uuid,
+                iri=entry.repository_uri or entry.client_url,
+                directory="",
+                indexes=[],
+            )
+            session.add(child)
+        if child.harvest_directly == directly:
+            return False
+        child.harvest_directly = directly
+        child.full_needed = True
+        listed = select(IndexMembership.member_uuid).where(
+            IndexMembership.child_uuid == entry.uuid, IndexMembership.depth == 1
+        )
+        members = await session.scalars(
+            select(IndexEntry).where(IndexEntry.uuid.in_(listed), IndexEntry.direct.is_(False))
+        )
+        for member in members:
+            if directly and member.through_uuid == entry.uuid:
+                member.through_uuid = None
+                member.next_check_at = None  # checked, then harvested, by the index
+            elif not directly and member.through_uuid is None:
+                member.through_uuid = entry.uuid
+                await session.execute(
+                    delete(HarvestWalk).where(HarvestWalk.entry_uuid == member.uuid)
+                )
+        return True
+
+    async def child_index(self, entry_id: UUID) -> ChildIndex | None:
+        async with self._session_factory() as session:
+            return await session.get(ChildIndex, entry_id)
+
+    async def memberships(self, entry_ids: list[UUID]) -> dict[UUID, list[IndexMembership]]:
+        """Which indexes list each entry (TASKS 16.6), the nearest first."""
+        found: dict[UUID, list[IndexMembership]] = {}
+        if not entry_ids:
+            return found
+        async with self._session_factory() as session:
+            for row in await session.scalars(
+                select(IndexMembership)
+                .where(IndexMembership.member_uuid.in_(entry_ids))
+                .order_by(IndexMembership.depth, IndexMembership.index_iri)
+            ):
+                found.setdefault(row.member_uuid, []).append(row)
+        return found
+
+    async def index_tree(self) -> list[dict[str, Any]]:
+        """The indexes below this one (TASKS 16.6): ``fdpindex.hierarchy.index_tree``."""
+        async with self._session_factory() as session:
+            return await index_tree(session)
 
     # --- location (TASKS 15.4) -------------------------------------------------------
 
@@ -1118,9 +1290,14 @@ class IndexService:
         """
         started = utcnow()
         async with self._session_factory() as session, session.begin():
-            for event in await session.scalars(select(Event).where(Event.uuid.in_(harvest_ids))):
-                event.executed_at = started
             entry = await session.get(IndexEntry, entry_id)
+            kind = entry.kind if entry is not None else "fdp"
+            through = entry.through_uuid if entry is not None else None
+            if kind != "index" and through is None:
+                for event in await session.scalars(
+                    select(Event).where(Event.uuid.in_(harvest_ids))
+                ):
+                    event.executed_at = started
             accepted = entry is not None and entry.permit is EntryPermit.ACCEPTED
             client_url = entry.client_url if entry is not None else ""
             dcat = entry is not None and entry.kind == "dcat"
@@ -1167,6 +1344,15 @@ class IndexService:
                     if walk is not None and doc.fetched_at >= walk_started:
                         seen.add(doc.url)
                         docs_in_walk = True
+        if kind == "index":
+            await self._harvest_index(entry_id, harvest_ids)
+            return
+        if through is not None:
+            # Copied through a child index: the child's harvest brings it (TASKS 16.4).
+            await self._finish_harvest(
+                harvest_ids, {"outcome": "skipped", "copiedThrough": str(through)}
+            )
+            return
         if not accepted:
             await self._finish_harvest(harvest_ids, {"outcome": "skipped"})
             return
@@ -1432,6 +1618,557 @@ class IndexService:
         if finished:
             self._notify(IndexChange("walked", entry_id))
 
+    # --- child indexes (TASKS 16.3 to 16.5; design note hierarchy) -----------------------
+
+    async def ping_parents(self) -> int:
+        """Ping the parent indexes that are due, as an FDP pings its index (TASKS 16.4).
+
+        Each gets ``{"clientUrl": <this index's root>}`` when the index starts and
+        every ``parent_ping_seconds`` after; a failed ping is tried again an hour
+        later. Returns how many were pinged.
+        """
+        if not self._parents or self.own_iri is None:
+            return 0
+        now = time.monotonic()
+        due = [
+            parent
+            for parent in self._parents
+            if parent not in self._parents_pinged
+            or now - self._parents_pinged[parent] >= self._parent_ping_seconds
+        ]
+        for parent in due:
+            self._parents_pinged[parent] = now
+            try:
+                response = await self._outbound.request(
+                    "POST",
+                    parent,
+                    timeout_seconds=30,
+                    headers={"Content-Type": "application/json", "Accept": "application/json"},
+                    content=json.dumps({"clientUrl": self.own_iri}),
+                )
+            except OutboundError as err:
+                log.warning("parent_ping_failed", parent=parent, error=err.message)
+                self._parents_pinged[parent] = now - self._parent_ping_seconds + 3600
+                continue
+            if not 200 <= response.status < 300:
+                log.warning("parent_ping_refused", parent=parent, status=response.status)
+                self._parents_pinged[parent] = now - self._parent_ping_seconds + 3600
+            else:
+                log.info("parent_pinged", parent=parent, status=response.status)
+        return len(due)
+
+    async def _read_description(self, client_url: str) -> tuple[Description | None, str | None]:
+        """A child's description (``GET /`` in RDF), or why it could not be read."""
+        settings = await self._settings.get()
+        try:
+            response = await self._outbound.request(
+                "GET",
+                client_url,
+                timeout_seconds=settings.retrieval.timeout.total_seconds(),
+                headers={"Accept": ACCEPT},
+            )
+        except OutboundError as err:
+            return None, err.message
+        if not 200 <= response.status < 300:
+            return None, f"HTTP {response.status}"
+        if response.truncated:
+            return None, "response too large"
+        try:
+            graph = await asyncio.to_thread(
+                parse_rdf, response.body, response.content_type, client_url
+            )
+        except RdfParseError:
+            return None, "cannot parse its description"
+        found = describe(graph, client_url, own=self.own_iri)
+        return (found, None) if found is not None else (None, "the URL does not describe an index")
+
+    async def _harvest_index(self, entry_id: UUID, harvest_ids: set[UUID]) -> None:
+        """One run of a child index's harvest (design note hierarchy §4.5).
+
+        The first run reads the child's description and brings what it lists up
+        to date (:meth:`_sync_members`). Unless the index reads the child's FDPs
+        itself, runs then read the child's catalogue feed: what changed since the
+        last read, or all of it every ``FULL_READ_EVERY`` reads and whenever FDPs
+        changed hands. Each copy is stored under the FDP or source it came from
+        (``prov:hadPrimarySource``); a copy that names none is the child's own.
+        While pages remain, the harvest goes on like a walk; the run that ends a
+        full read without failures removes the copies it no longer saw.
+        """
+        started = utcnow()
+        async with self._session_factory() as session, session.begin():
+            for event in await session.scalars(select(Event).where(Event.uuid.in_(harvest_ids))):
+                event.executed_at = started
+            entry = await session.get(IndexEntry, entry_id)
+            accepted = entry is not None and entry.permit is EntryPermit.ACCEPTED
+            client_url = entry.client_url if entry is not None else ""
+            walk = await session.get(HarvestWalk, entry_id)
+            queue = list(walk.queue) if walk is not None else []
+        if not accepted:
+            await self._finish_harvest(harvest_ids, {"outcome": "skipped"})
+            return
+        removed_entries: list[UUID] = []
+        reason: str | None = None
+        if not queue:
+            description, reason = await self._read_description(client_url)
+            if description is not None:
+                async with self._session_factory() as session, session.begin():
+                    removed_entries = await self._sync_members(session, entry_id, description)
+                    child = await session.get(ChildIndex, entry_id)
+                    assert child is not None
+                    if child.harvest_directly:
+                        reason = None
+                    elif child.feed is None:
+                        reason = "the index publishes no catalogue feed (search is off there)"
+                    else:
+                        full = (
+                            child.full_needed
+                            or child.read_since is None
+                            or child.reads_since_full + 1 >= FULL_READ_EVERY
+                        )
+                        child.reading_full = full
+                        # A margin for clocks and for records changed while the last read ran.
+                        since = None if full else child.read_since - timedelta(minutes=5)  # pyright: ignore[reportOptionalOperand]
+                        queue = [feed_url(child.feed, since=since)]
+            for removed in removed_entries:
+                self._notify(IndexChange("removed", removed))
+            if removed_entries or description is not None:
+                self._notify(IndexChange("entries"))
+            if not queue:
+                await self._finish_index_harvest(entry_id, harvest_ids, started, reason)
+                return
+        settings = await self._settings.get()
+        timeout = min(settings.retrieval.timeout.total_seconds(), self._harvest_node_timeout)
+        read = await read_feed(
+            self._outbound,
+            queue[0],
+            own=self.own_iri,
+            genid=genid_base(self._public_url, entry_id),
+            timeout_seconds=timeout,
+            max_seconds=self._harvest_max_seconds,
+            max_bytes=self._harvest_max_bytes,
+        )
+        await self._store_copies(entry_id, harvest_ids, started, read)
+
+    async def _sync_members(
+        self, session: AsyncSession, child_id: UUID, description: Description
+    ) -> list[UUID]:
+        """Bring what a child lists up to date; return the entries that left the index.
+
+        An FDP or source the index does not know becomes an accepted entry
+        (decision 3: all the child accepts), read through the child, or by the
+        index itself when it harvests the child's FDPs directly. One the index
+        knows stays one entry (TASKS 16.5): registered here, it is read here; read
+        through another child, it moves only when this child read it more than a
+        day more recently. A rejected one stays rejected: that is how an
+        administrator leaves out single FDPs. What the child no longer lists
+        loses this membership, and leaves the index when nothing else lists it.
+        """
+        now = utcnow()
+        child = await session.get(ChildIndex, child_id)
+        if child is None:
+            child = ChildIndex(entry_uuid=child_id, iri=description.iri, directory="", indexes=[])
+            session.add(child)
+        child.iri = description.iri
+        child.directory = description.directory
+        child.feed = description.feed
+        child.indexes = [node.view() for node in description.indexes]
+        child.dropped = description.dropped
+        level = depths(description)
+        rows: dict[UUID, list[IndexMembership]] = {}
+        for row in await session.scalars(
+            select(IndexMembership).where(IndexMembership.child_uuid == child_id)
+        ):
+            rows.setdefault(row.member_uuid, []).append(row)
+        listed: set[UUID] = set()
+        for member in description.members:
+            entry = await _known_entry(session, member.url)
+            if entry is None:
+                entry = IndexEntry(
+                    uuid=uuid4(),
+                    client_url=member.url,
+                    kind=member.kind,
+                    state=EntryState.UNKNOWN,
+                    permit=EntryPermit.ACCEPTED,
+                    direct=False,
+                    through_uuid=None if child.harvest_directly else child_id,
+                    created_at=now,
+                    updated_at=now,
+                    repository_metadata={},
+                )
+                session.add(entry)
+                await session.flush()
+                if not child.harvest_directly:
+                    child.full_needed = True
+            elif entry.uuid == child_id or entry.kind != member.kind or entry.uuid in listed:
+                continue
+            listed.add(entry.uuid)
+            if not entry.direct and entry.through_uuid not in (None, child_id):
+                if await self._fresher(session, entry, member.fetched_at):
+                    entry.through_uuid = child_id
+                    child.full_needed = True
+            elif not entry.direct and child.harvest_directly and entry.through_uuid == child_id:
+                entry.through_uuid = None  # read by the index itself from now on
+                entry.next_check_at = None
+            if entry.through_uuid == child_id:
+                _apply_child_state(entry, member, now)
+            for row in rows.pop(entry.uuid, []):
+                await session.delete(row)
+            await session.flush()
+            for index, depth in [
+                (description.iri, 1),
+                *((v, level.get(v, 2)) for v in member.via),
+            ]:
+                session.add(
+                    IndexMembership(
+                        member_uuid=entry.uuid,
+                        child_uuid=child_id,
+                        index_iri=index,
+                        depth=depth,
+                        state=member.state if depth == 1 else None,
+                        record_iri=member.record if depth == 1 else None,
+                        fetched_at=member.fetched_at if depth == 1 else None,
+                        seen_at=now,
+                    )
+                )
+        child.members = len(listed)
+        gone = list(rows)
+        for member_rows in rows.values():
+            for row in member_rows:
+                await session.delete(row)
+        await session.flush()
+        return await self._release(session, child_id, gone)
+
+    @staticmethod
+    async def _fresher(session: AsyncSession, entry: IndexEntry, fetched: datetime | None) -> bool:
+        """Whether a child read ``entry`` more than a day after the child it comes through."""
+        if fetched is None or entry.through_uuid is None:
+            return False
+        current = await session.scalar(
+            select(IndexMembership.fetched_at).where(
+                IndexMembership.member_uuid == entry.uuid,
+                IndexMembership.child_uuid == entry.through_uuid,
+                IndexMembership.depth == 1,
+            )
+        )
+        return current is None or fetched > current + timedelta(days=1)
+
+    async def _release(
+        self, session: AsyncSession, child_id: UUID, members: list[UUID]
+    ) -> list[UUID]:
+        """Entries a child no longer lists: another child takes over the copies, or they
+        leave the index unless registered here. Returns the entries removed."""
+        removed: list[UUID] = []
+        for member_id in members:
+            entry = await session.get(IndexEntry, member_id)
+            if entry is None or entry.direct:
+                continue
+            other = await session.scalar(
+                select(IndexMembership.child_uuid)
+                .where(
+                    IndexMembership.member_uuid == member_id,
+                    IndexMembership.child_uuid != child_id,
+                    IndexMembership.depth == 1,
+                )
+                .order_by(IndexMembership.fetched_at.desc().nulls_last())
+                .limit(1)
+            )
+            if other is None:
+                await session.execute(delete(Event).where(Event.related_to == member_id))
+                await session.delete(entry)
+                removed.append(member_id)
+            elif entry.through_uuid == child_id:
+                entry.through_uuid = other
+                taker = await session.get(ChildIndex, other)
+                if taker is not None:
+                    taker.full_needed = True
+        return removed
+
+    async def _release_all(self, child_id: UUID) -> None:
+        """A child rejected or deleted: what only it listed leaves the index."""
+        async with self._session_factory() as session, session.begin():
+            members = list(
+                await session.scalars(
+                    select(IndexMembership.member_uuid)
+                    .where(IndexMembership.child_uuid == child_id)
+                    .distinct()
+                )
+            )
+            await session.execute(
+                delete(IndexMembership).where(IndexMembership.child_uuid == child_id)
+            )
+            removed = await self._release(session, child_id, members)
+            await session.execute(delete(ChildIndex).where(ChildIndex.entry_uuid == child_id))
+        for member_id in removed:
+            self._notify(IndexChange("removed", member_id))
+        if members:
+            self._notify(IndexChange("entries"))
+
+    async def _store_copies(
+        self, child_id: UUID, harvest_ids: set[UUID], started: datetime, read: FeedRead
+    ) -> None:
+        """Store one run's copies under their entries, and keep the harvest's books."""
+        now = utcnow()
+        touched: dict[UUID, tuple[set[str], set[str], set[str]]] = {}
+        skipped = 0
+        async with self._session_factory() as session, session.begin():
+            child_entry = await session.get(IndexEntry, child_id)
+            child = await session.get(ChildIndex, child_id)
+            if (
+                child_entry is None
+                or child is None
+                or child_entry.permit is not EntryPermit.ACCEPTED
+            ):
+                await session.execute(delete(HarvestWalk).where(HarvestWalk.entry_uuid == child_id))
+                await self._finish_harvest(harvest_ids, {"outcome": "skipped"}, session=session)
+                return
+            owners: dict[str, UUID] = {}
+            through: set[UUID] = {child_id}
+            for member in await session.scalars(
+                select(IndexEntry).where(IndexEntry.through_uuid == child_id)
+            ):
+                through.add(member.uuid)
+                owners[member.client_url] = member.uuid
+                if member.repository_uri:
+                    owners[member.repository_uri] = member.uuid
+            known: set[str] = set()
+            for entry in await session.scalars(
+                select(IndexEntry.repository_uri).where(IndexEntry.repository_uri.is_not(None))
+            ):
+                known.add(str(entry))
+            fresh: dict[UUID, dict[str, Copy]] = {}
+            for copy in read.copies:
+                if copy.member is None:
+                    owner = child_id
+                else:
+                    found = owners.get(copy.member)
+                    if found is None:
+                        skipped += 1  # read here or elsewhere, rejected, or not listed
+                        continue
+                    owner = found
+                fresh.setdefault(owner, {})[copy.iri] = copy
+            for owner, copies in fresh.items():
+                graphs = await asyncio.to_thread(_serialise_copies, copies)
+                existing = {
+                    node.node_iri: node
+                    for node in await session.scalars(
+                        select(HarvestedNode).where(
+                            HarvestedNode.entry_uuid == owner,
+                            HarvestedNode.node_iri.in_(list(copies)),
+                        )
+                    )
+                }
+                added, changed = set[str](), set[str]()
+                for iri, node in graphs.items():
+                    row = existing.get(iri)
+                    if row is None:
+                        added.add(iri)
+                        session.add(
+                            HarvestedNode(
+                                entry_uuid=owner,
+                                node_iri=iri,
+                                ntriples=node.ntriples,
+                                content_hash=node.content_hash,
+                                harvested_at=now,
+                                derived_from=copies[iri].record,
+                            )
+                        )
+                        continue
+                    row.harvested_at = now
+                    row.stale_since = None
+                    row.fetch_error = None
+                    row.derived_from = copies[iri].record
+                    if row.content_hash != node.content_hash:
+                        changed.add(iri)
+                        row.ntriples = node.ntriples
+                        row.content_hash = node.content_hash
+                touched[owner] = (added, changed, set())
+
+            walk = await session.get(HarvestWalk, child_id)
+            if walk is None:
+                walk = HarvestWalk(
+                    entry_uuid=child_id,
+                    started_at=started,
+                    runs=0,
+                    pages=0,
+                    queue=[],
+                    failed={},
+                    unreached=False,
+                    skipped_off_origin=0,
+                )
+                session.add(walk)
+            walk.runs += 1
+            record = await session.get(HarvestRecord, walk.harvest_id) if walk.harvest_id else None
+            if record is None:
+                record = _new_record(child_id, walk.started_at)
+                session.add(record)
+                walk.harvest_id = record.id
+            walk.pages += read.pages
+            if read.failed:
+                walk.failed = {**walk.failed, read.failed.split(": ", 1)[0]: read.failed[:200]}
+            finished = read.next is None
+            continues_at: datetime | None = None
+            removed_count = 0
+            if read.next is not None:
+                walk.queue = [read.next]
+                wait = max(self._harvest_continue_seconds, read.retry_after or 0)
+                continues_at = now + timedelta(seconds=wait)
+                walk.continue_at = continues_at
+                outcome = "in progress"
+            else:
+                complete = not walk.failed
+                if complete and child.reading_full:
+                    # A full read saw everything the child republishes: the rest is gone.
+                    for owner in through:
+                        gone = set(
+                            await session.scalars(
+                                select(HarvestedNode.node_iri).where(
+                                    HarvestedNode.entry_uuid == owner,
+                                    HarvestedNode.harvested_at < walk.started_at,
+                                )
+                            )
+                        )
+                        if gone:
+                            await session.execute(
+                                delete(HarvestedNode).where(
+                                    HarvestedNode.entry_uuid == owner,
+                                    HarvestedNode.node_iri.in_(gone),
+                                )
+                            )
+                            added, changed, _ = touched.get(owner, (set(), set(), set()))
+                            touched[owner] = (added, changed, gone)
+                            removed_count += len(gone)
+                    child.last_full_at = now
+                    child.reads_since_full = 0
+                    child.full_needed = False
+                elif complete:
+                    child.reads_since_full += 1
+                if complete:
+                    child.read_since = walk.started_at
+                outcome = "complete" if complete else "partial" if walk.pages else "failed"
+                for owner in through - {child_id}:
+                    member = await session.get(IndexEntry, owner)
+                    if member is not None:
+                        member.last_harvest_at = now
+                for owner in touched:
+                    health = await session.get(MetadataHealth, owner)
+                    summary = {"complete": complete, "copiedThrough": str(child_id)}
+                    if health is None:
+                        session.add(
+                            MetadataHealth(entry_uuid=owner, walk=summary, walk_finished_at=now)
+                        )
+                    else:
+                        health.walk = summary
+                        health.walk_finished_at = now
+                if walk in session.new:
+                    session.expunge(walk)
+                else:
+                    await session.delete(walk)
+            added_count = sum(len(a) for a, _, _ in touched.values())
+            changed_count = sum(len(c) for _, c, _ in touched.values())
+            copies = sum(len(c) for c in fresh.values())
+            _record_run(
+                record,
+                run=walk.runs,
+                started=started,
+                ended=now,
+                read=copies,
+                added=added_count,
+                changed=changed_count,
+                removed=removed_count,
+                not_modified=max(0, copies - added_count - changed_count),
+                failed=1 if read.failed else 0,
+            )
+            if finished:
+                record.ended_at = now
+                record.outcome = outcome
+                if outcome != "complete":
+                    record.failure_reason = (read.failed or "")[:512] or None
+            await self._finish_harvest(
+                harvest_ids,
+                {
+                    "outcome": outcome,
+                    "nodes": copies,
+                    "added": added_count,
+                    "changed": changed_count,
+                    "removed": removed_count,
+                    "notModified": max(0, copies - added_count - changed_count),
+                    "failedCount": 1 if read.failed else 0,
+                    "failed": {read.failed.split(": ", 1)[0]: read.failed} if read.failed else {},
+                    "index": {
+                        "full": child.reading_full,
+                        "pages": read.pages,
+                        "records": read.records,
+                        "dropped": read.dropped,
+                        "skipped": skipped,
+                        "entries": len(touched),
+                    },
+                    "seconds": round((utcnow() - started).total_seconds(), 1),
+                    "harvestId": str(record.id),
+                    "walk": {
+                        "startedAt": _instant(walk.started_at),
+                        "run": walk.runs,
+                        "pages": walk.pages,
+                        "queued": 0 if finished else 1,
+                        "continuesAt": _instant(continues_at),
+                        "retryAfter": read.retry_after,
+                    },
+                },
+                session=session,
+            )
+        log.info(
+            "index_harvested",
+            child=str(child_id),
+            outcome=outcome,
+            copies=copies,
+            entries=len(touched),
+            skipped=skipped,
+            dropped=read.dropped,
+        )
+        for owner, (added, changed, gone) in touched.items():
+            changes = HarvestChanges(frozenset(added), frozenset(changed), frozenset(gone))
+            if not changes.empty:
+                self._notify(IndexChange("harvested", owner, changes))
+        if finished:
+            self._notify(IndexChange("walked", child_id))
+            self._notify(IndexChange("entries"))
+
+    async def _finish_index_harvest(
+        self, child_id: UUID, harvest_ids: set[UUID], started: datetime, reason: str | None
+    ) -> None:
+        """A child's harvest that read no feed: its FDPs are read here, or it failed."""
+        now = utcnow()
+        async with self._session_factory() as session, session.begin():
+            record = _new_record(child_id, started)
+            record.ended_at = now
+            record.outcome = "failed" if reason else "complete"
+            record.failure_reason = reason[:512] if reason else None
+            _record_run(
+                record,
+                run=1,
+                started=started,
+                ended=now,
+                read=0,
+                added=0,
+                changed=0,
+                removed=0,
+                not_modified=0,
+                failed=1 if reason else 0,
+            )
+            session.add(record)
+            await self._finish_harvest(
+                harvest_ids,
+                {
+                    "outcome": record.outcome,
+                    "nodes": 0,
+                    "failedCount": 1 if reason else 0,
+                    "failed": {"": reason} if reason else {},
+                    "index": {"full": False, "pages": 0, "directly": not reason},
+                    "harvestId": str(record.id),
+                },
+                session=session,
+            )
+        self._notify(IndexChange("walked", child_id))
+
     async def schedule_due_walks(self, *, batch: int = 100) -> int:
         """Start the next run of every walk whose wait is over; return how many (TASKS 15.7).
 
@@ -1607,7 +2344,8 @@ class IndexService:
                 if entry is None or health is None:
                     return
                 client_url = entry.client_url
-                kind = entry.kind
+                # Copied through a child index: no walk of its own (TASKS 16.7).
+                kind = "copied" if entry.through_uuid is not None else entry.kind
                 origins = list(entry.harvest_origins or [])
                 walk = dict(health.walk or {})
             root = page_key(client_url)
@@ -1935,6 +2673,7 @@ class IndexService:
         page: int = 0,
         size: int = 20,
         public: bool = False,
+        via: str = "",
     ) -> EntryPage:
         threshold = await self.valid_threshold()
         conditions: list[ColumnElement[bool]] = [
@@ -1946,6 +2685,8 @@ class IndexService:
             conditions.append(state_condition)
         if kind:
             conditions.append(IndexEntry.kind == kind)
+        if via:
+            conditions.append(via_condition([via]))
         if query.strip():
             # A small directory: a substring match on the URL and the title is enough.
             text = (
@@ -2014,7 +2755,7 @@ class IndexService:
                 .where(IndexEntry.permit.in_(permits), *hidden)
                 .group_by(IndexEntry.kind)
             )
-            counts = {"fdp": 0, "dcat": 0}
+            counts = {"fdp": 0, "dcat": 0, "index": 0}
             counts.update({str(k): int(n) for k, n in rows.all()})
         return counts
 
@@ -2080,9 +2821,11 @@ class IndexService:
             self.after_trigger(event_id)
         else:
             await self.delete_harvested(entry_id)
+            await self._release_all(entry_id)  # a child index: what only it listed leaves
         return await self.get_entry(entry_id)
 
     async def delete_entry(self, entry_id: UUID) -> None:
+        await self._release_all(entry_id)  # a child index: what only it listed leaves
         async with self._session_factory() as session, session.begin():
             entry = await session.get(IndexEntry, entry_id)
             if entry is None:

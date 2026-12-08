@@ -14,6 +14,7 @@ import {
   parseBox,
   toQuery,
   toggle,
+  toggleVia,
   type SearchState,
 } from "./state";
 
@@ -47,6 +48,7 @@ describe("search URL state", () => {
       active: true,
       collapse: false,
       source: "",
+      via: [],
       bbox: "",
       sort: "modified",
       page: 3,
@@ -93,6 +95,19 @@ describe("search URL state", () => {
     const state = fromQuery({ type: "planet", sort: "random", page: "-2" }, FACETS);
     expect([state.type, state.sort, state.page]).toEqual(["", "", 1]);
     expect(fromQuery({ type: "distribution" }, FACETS).type).toBe("distribution");
+  });
+
+  it("keeps the indexes a search is scoped to, as via (TASKS 16.6)", () => {
+    const child = "https://child.example.org/";
+    const state = fromQuery({ via: ["self", child] }, FACETS);
+    expect(state.via).toEqual(["self", child]);
+    expect(toQuery(state).via).toEqual(["self", child]);
+    expect(apiParams(state).getAll("via")).toEqual(["self", child]);
+    expect(chips(state).map((c) => c.name)).toEqual(["via", "via"]);
+    const narrower = toggleVia(state, "self");
+    expect(narrower.via).toEqual([child]);
+    expect(removeChip(narrower, { name: "via", value: child }).via).toEqual([]);
+    expect(clearAll(state).via).toEqual([]);
   });
 
   it("builds API parameters with 0-based pages", () => {

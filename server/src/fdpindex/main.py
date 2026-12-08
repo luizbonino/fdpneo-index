@@ -193,6 +193,8 @@ def create_app(
             geoip=geoip,
             public_url=config.public_url,
             dcat_dump_max_bytes=config.dcat_dump_max_bytes,
+            parent_indexes=config.parent_indexes,
+            parent_ping_seconds=config.parent_ping_days * 24 * 3600,
         )
         verifier = (
             OidcVerifier(

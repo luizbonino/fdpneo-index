@@ -41,10 +41,15 @@ const page = computed(() => Math.max(0, Number(param("page") || "1") - 1));
 const permit = computed(() => (session.isAdmin ? param("permit") || "accepted" : "accepted"));
 const search = ref(param("q"));
 
-const kind = computed(() => (["fdp", "dcat"].includes(param("kind")) ? param("kind") : ""));
+const kind = computed(() =>
+  ["fdp", "dcat", "index"].includes(param("kind")) ? param("kind") : "",
+);
+/** "self", or an index's IRI: what that index lists (TASKS 16.6). */
+const via = computed(() => param("via"));
 const query = computed(() => ({
   state: state.value,
   kind: kind.value,
+  via: via.value,
   q: param("q"),
   sort: SORTS[sortKey.value],
   page: page.value,
@@ -57,6 +62,21 @@ const counts = useCounts(permit);
 const pendingCounts = useCounts("pending");
 /** DCAT sources (TASKS 12.5): a filter of their own once the index has one. */
 const hasDcat = computed(() => (counts.data.value?.kinds?.dcat ?? 0) > 0 || kind.value === "dcat");
+/** Child indexes (TASKS 16.6): a kind and a filter by index once the index has one. */
+const indexes = computed(() => counts.data.value?.indexes ?? []);
+const hasIndexes = computed(
+  () => indexes.value.length > 0 || kind.value === "index" || !!via.value,
+);
+const hasKinds = computed(() => hasDcat.value || hasIndexes.value);
+function indexDepth(iri: string): number {
+  let level = 0;
+  let parent = indexes.value.find((i) => i.iri === iri)?.parent;
+  while (parent && level < 6) {
+    level += 1;
+    parent = indexes.value.find((i) => i.iri === parent)?.parent;
+  }
+  return level;
+}
 const pending = computed(() =>
   session.isAdmin ? (pendingCounts.data.value?.entriesCount.ALL ?? 0) : 0,
 );
@@ -94,7 +114,7 @@ const tiles = computed(() => [
   })).filter((tile) => !OCCASIONAL.has(tile.key) || !!tile.count || state.value === tile.key),
 ]);
 
-const filtered = computed(() => !!(state.value || param("q") || kind.value));
+const filtered = computed(() => !!(state.value || param("q") || kind.value || via.value));
 const totalPages = computed(() => entries.data.value?.totalPages ?? 0);
 
 const checkingAll = ref(false);
@@ -168,7 +188,7 @@ async function checkAll() {
           <option value="all">{{ t("state.ALL") }}</option>
         </select>
       </label>
-      <label v-if="hasDcat" class="row">
+      <label v-if="hasKinds" class="row">
         <span class="muted small">{{ t("directory.kindFilter") }}</span>
         <select
           class="input select"
@@ -177,7 +197,24 @@ async function checkAll() {
         >
           <option value="">{{ t("directory.kinds.all") }}</option>
           <option value="fdp">{{ t("directory.kinds.fdp") }}</option>
-          <option value="dcat">{{ t("directory.kinds.dcat") }}</option>
+          <option v-if="hasDcat || kind === 'dcat'" value="dcat">
+            {{ t("directory.kinds.dcat") }}
+          </option>
+          <option v-if="hasIndexes" value="index">{{ t("directory.kinds.index") }}</option>
+        </select>
+      </label>
+      <label v-if="hasIndexes" class="row">
+        <span class="muted small">{{ t("directory.viaFilter") }}</span>
+        <select
+          class="input select"
+          :value="via"
+          @change="update({ via: ($event.target as HTMLSelectElement).value || undefined })"
+        >
+          <option value="">{{ t("directory.via.all") }}</option>
+          <option value="self">{{ t("directory.via.self") }}</option>
+          <option v-for="node in indexes" :key="node.iri" :value="node.iri">
+            {{ "\u2003".repeat(indexDepth(node.iri)) }}{{ node.title || hostOf(node.iri) }}
+          </option>
         </select>
       </label>
       <label class="row">
@@ -209,7 +246,7 @@ async function checkAll() {
         <button
           v-if="filtered"
           class="btn"
-          @click="update({ state: undefined, q: undefined, kind: undefined })"
+          @click="update({ state: undefined, q: undefined, kind: undefined, via: undefined })"
         >
           {{ t("directory.clearFilters") }}
         </button>
@@ -223,7 +260,7 @@ async function checkAll() {
       <p class="muted small results">
         {{
           t(
-            hasDcat ? "directory.resultsSources" : "directory.results",
+            hasKinds ? "directory.resultsSources" : "directory.results",
             entries.data.value?.totalElements ?? 0,
           )
         }}
@@ -232,7 +269,7 @@ async function checkAll() {
         <thead>
           <tr>
             <th scope="col">
-              {{ t(hasDcat ? "directory.columns.source" : "directory.columns.fdp") }}
+              {{ t(hasKinds ? "directory.columns.source" : "directory.columns.fdp") }}
             </th>
             <th scope="col">{{ t("directory.columns.state") }}</th>
             <th scope="col">{{ t("directory.columns.lastSeen") }}</th>
@@ -254,6 +291,18 @@ async function checkAll() {
                   class="chip neutral kind"
                   :title="t('search.dcatBadgeTitle')"
                   >{{ t("search.dcatBadge") }}</span
+                >
+                <span
+                  v-else-if="entry.kind === 'index'"
+                  class="chip info kind"
+                  :title="t('directory.indexBadgeTitle')"
+                  >{{ t("directory.indexBadge") }}</span
+                >
+                <span
+                  v-if="entry.through"
+                  class="chip neutral kind"
+                  :title="t('directory.throughTitle')"
+                  >{{ t("directory.through") }}</span
                 >
                 <span class="mono small muted truncate">{{ entry.clientUrl }}</span>
               </div>

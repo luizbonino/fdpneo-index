@@ -66,12 +66,14 @@ from sqlalchemy.types import Float, UserDefinedType
 
 from fdpindex.db import utcnow
 from fdpindex.errors import BadRequest, IndexServiceError, NotFound
+from fdpindex.hierarchy import index_tree, via_condition
 from fdpindex.models import (
     ConceptLabel,
     EntryPermit,
     EntryState,
     HarvestedNode,
     IndexEntry,
+    IndexMembership,
     SearchEntryState,
     SearchLabel,
     SearchProperty,
@@ -271,6 +273,9 @@ class SearchParams:
     # Kinds of source (TASKS 12.5): "fdp", "dcat"; empty: every kind, or FDPs only when
     # the index shows DCAT sources apart.
     sources: list[str] = field(default_factory=lambda: [])
+    # Indexes (TASKS 16.6): "self" for what is registered with this index itself, or the
+    # IRI of an index below it, which takes in everything below that index.
+    via: list[str] = field(default_factory=lambda: [])
     filters: dict[str, list[str]] = field(default_factory=lambda: {})
     ranges: dict[str, tuple[datetime | None, datetime | None]] = field(default_factory=lambda: {})
     # Temporal coverage overlapping these days (TASKS 8.3); None: no such filter.
@@ -652,6 +657,8 @@ class SearchService:
             conditions.append(scope.entry_uuid.in_(params.fdps))
         if skip != "source" and params.sources:
             conditions.append(E.kind.in_(params.sources))
+        if skip != "via" and params.via:
+            conditions.append(via_condition(params.via, scope.entry_uuid))
         if params.minimum:
             conditions.append(_has(CONFORMANCE_FIELD, [params.minimum], scope.id))
         for name, values in params.filters.items():
@@ -927,6 +934,7 @@ class SearchService:
             for hit in hits:
                 hit.pop("fullDescription", None)
             kinds = await self._source_kinds(session, params, threshold, postgres=postgres)
+            indexes = await self._indexes(session, params, threshold, postgres=postgres)
             assert params.facets is not None
             facets = {
                 names.get(name, name): await self._facet(
@@ -948,6 +956,7 @@ class SearchService:
                     "filters": {names.get(k, k): v for k, v in params.filters.items()},
                     "fdp": [str(u) for u in params.fdps],
                     **({"source": params.sources} if params.sources else {}),
+                    **({"via": params.via} if params.via else {}),
                     "lang": params.lang,
                     **({"collapse": True} if params.collapse else {}),
                     **({"bbox": list(params.bbox)} if params.bbox is not None else {}),
@@ -974,6 +983,7 @@ class SearchService:
                 **({"resources": total} if collapsed_total is not None else {}),
                 **({"didYouMean": suggestion} if suggestion else {}),
                 **({"sourceKinds": kinds} if kinds is not None else {}),
+                **({"indexes": indexes} if indexes is not None else {}),
                 **({"semantic": semantic_view} if semantic_view else {}),
                 "startIndex": params.page * params.size,
                 "nextCursor": (
@@ -1350,6 +1360,49 @@ class SearchService:
         counts.update({str(kind): int(n) for kind, n in rows.all()})
         return counts
 
+    async def _indexes(
+        self, session: AsyncSession, params: SearchParams, threshold: datetime, *, postgres: bool
+    ) -> list[dict[str, Any]] | None:
+        """Matches per index (TASKS 16.6): ``self`` (registered with this index itself),
+        then every index below it with its parent; an index counts what lies below it.
+        None while the index has no child, so indexes without children pay nothing."""
+        tree = await index_tree(session)
+        if not tree:
+            return None
+        conditions = self._conditions(params, threshold, postgres=postgres, skip="via")
+        direct = await session.scalar(
+            select(func.count(R.id))
+            .select_from(R)
+            .join(E, E.uuid == R.entry_uuid)
+            .where(*conditions, E.direct.is_(True))
+        )
+        M = IndexMembership  # noqa: N806
+        counts = dict(
+            (
+                await session.execute(
+                    select(M.index_iri, func.count(func.distinct(R.id)))
+                    .select_from(R)
+                    .join(E, E.uuid == R.entry_uuid)
+                    .join(M, M.member_uuid == R.entry_uuid)
+                    .where(*conditions)
+                    .group_by(M.index_iri)
+                )
+            ).all()
+        )
+        return [
+            {"value": "self", "count": int(direct or 0)},
+            *(
+                {
+                    "value": node["iri"],
+                    "label": node["title"],
+                    "parent": node["parent"],
+                    **({"uuid": node["uuid"]} if node["uuid"] else {}),
+                    "count": int(counts.get(node["iri"], 0)),
+                }
+                for node in tree
+            ),
+        ]
+
     def _cache_key(self, params: SearchParams, name: str, size: int) -> tuple[Any, ...] | None:
         if not self._light(params) or self._facet_cache_seconds <= 0:
             return None
@@ -1364,6 +1417,7 @@ class SearchService:
             tuple(sorted(params.types)),
             tuple(sorted(str(u) for u in params.fdps)),
             tuple(sorted(params.sources)),
+            tuple(sorted(params.via)),
             params.fdp_state,
             filters,
             numbers,

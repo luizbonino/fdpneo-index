@@ -69,7 +69,14 @@ export const nl: Messages = {
     },
     permitFilter: "Tonen",
     kindFilter: "Soort",
-    kinds: { all: "Alle soorten", fdp: "FAIR Data Points", dcat: "DCAT-bronnen" },
+    kinds: { all: "Alle soorten", fdp: "FAIR Data Points", dcat: "DCAT-bronnen", index: "Indexen" },
+    viaFilter: "Vermeld door",
+    via: { all: "Elke index", self: "Deze index zelf" },
+    indexBadge: "Index",
+    indexBadgeTitle: "Een andere index van FAIR Data Points, die deze index leest",
+    through: "Via een index",
+    throughTitle:
+      "Vermeld door een onderliggende index; de metadata wordt via die index gekopieerd",
     byStatus: "Op status",
     columns: {
       fdp: "FAIR Data Point",
@@ -205,14 +212,20 @@ export const nl: Messages = {
     kinds: {
       fdp: "Een FAIR Data Point",
       dcat: "Een DCAT-catalogus of -record",
+      index: "Een andere index",
     },
     kindHelp: {
       fdp: "Een server die de FAIR Data Point-specificatie implementeert. Die kan zich ook met een ping aanmelden.",
       dcat: "De catalogus van een dataportaal, een DCAT-bestand (ook gzip), of het adres van één dataset, distributie of catalogus in RDF. De index volgt de DCAT-links ervan naar beneden. Een beheerder keurt hem goed voordat hij wordt geoogst.",
+      index:
+        "Een andere index van FAIR Data Points die zijn FDP's en hun metadata publiceert (bijvoorbeeld een FDPneo Index). Deze index leest zijn catalogus en neemt geen contact op met zijn FDP's. Een beheerder keurt hem goed voordat hij wordt gelezen.",
     },
     dcatAddressLabel: "Adres van de catalogus, het bestand of het record",
     dcatNowHelp:
       "Voer het adres in van een DCAT-catalogus, -bestand of los record. De index leest het meteen en vertelt wat hij vond; een beheerder keurt het goed voordat het wordt geoogst.",
+    indexAddressLabel: "Adres van de index",
+    indexNowHelp:
+      "Voer het hoofdadres van een andere index in. De index controleert of die zich als index beschrijft; een beheerder keurt hem goed voordat zijn FDP's worden gelezen.",
     add: "Registreren en controleren",
     checking: "Bezig met controleren…",
     added: "{url} toegevoegd; wordt op de achtergrond gecontroleerd.",
@@ -833,6 +846,11 @@ export const nl: Messages = {
     sourceKindHelp:
       "FAIR Data Points beschrijven zichzelf en hun metadata zoals de FDP-specificatie vraagt. DCAT-bronnen zijn dataportalen, catalogi en losse records die DCAT publiceren zonder een FAIR Data Point te zijn.",
     sourceKinds: { all: "Alle bronnen", fdp: "FAIR Data Points", dcat: "DCAT-bronnen" },
+    indexes: {
+      title: "Index",
+      help: "Welke index vermeldt wat u vindt: deze index rechtstreeks, of een index eronder (met alles daaronder). Kies er meerdere om ze te combineren.",
+      self: "Deze index rechtstreeks",
+    },
     sourceFacet: "Bron",
     sourceFacetHelp: "Het FAIR Data Point of de DCAT-bron waar de metadata vandaan is opgehaald.",
     dcatBadge: "DCAT",
@@ -1112,6 +1130,8 @@ export const nl: Messages = {
     failuresTitle: "Pagina’s die niet gelezen konden worden",
     notApplicable:
       "Dit is een DCAT-bron: de controles tegen de FDP-specificatie (LDP-containers en hun links, catalogi zonder onderdelen) zijn niet van toepassing.",
+    copied:
+      "Dit zijn kopieën die via een onderliggende index zijn verkregen, die het FDP zelf leest: de controles tegen de FDP-specificatie en de mislukte pagina's zijn aan die index om te melden.",
     failures: {
       "not-found": "Niet gevonden (404, 410)",
       "http-error": "Andere HTTP-fouten",
@@ -1262,6 +1282,43 @@ export const nl: Messages = {
     runHelp: "Een record van deze FDP, met zijn adres; leeg: de FDP zelf. Gaat vóór gepland werk.",
     queued:
       "Geen uitvoering in de wachtrij | Eén uitvoering in de wachtrij | {n} uitvoeringen in de wachtrij",
+  },
+  hierarchy: {
+    stateHelp: {
+      ACTIVE: "Beschreef zichzelf bij een recente controle als index.",
+      INVALID: "Antwoordde, maar beschreef zichzelf niet als index (fdp-o:FAIRDataPointIndex).",
+    },
+    stateThrough: "Zoals de onderliggende index die het vermeldt het het laatst aantrof.",
+    copiesUnder:
+      "De kopieën worden bewaard onder de FDP's en bronnen die hij vermeldt; hun pagina's tonen ze.",
+    optionsThrough:
+      "Gekopieerd via een onderliggende index: die oogst het, dus de oogstopties van deze index gelden niet.",
+    title: "Onderliggende index",
+    lead: "Deze index leest de catalogus en het overzicht van de onderliggende index; hij neemt geen contact op met de FDP's die deze vermeldt.",
+    notRead: "Nog niet gelezen: de onderliggende index wordt gelezen zodra hij is goedgekeurd.",
+    iri: "IRI van de index",
+    members: "Vermeldt",
+    membersCount: "{n} FDP of bron | {n} FDP's en bronnen",
+    dropped: "Weggelaten",
+    droppedHelp: "Vermeld via deze index zelf (een kringloop) of meer dan vijf indexen diep.",
+    feed: "Catalogusfeed",
+    noFeed: "Hij publiceert er geen: zet daar het zoeken aan, of lees zijn FDP's rechtstreeks.",
+    lastFullRead: "Laatste volledige lezing",
+    never: "Nog niet",
+    below: "Indexen eronder",
+    itsFdps: "Zijn FDP's",
+    search: "Zoek in zijn records",
+    directly: "Zijn FDP's rechtstreeks oogsten",
+    directlyHelp:
+      "Deze index controleert en oogst de FDP's van de onderliggende index dan zelf, met eigen actualiteit en controles, in plaats van ze via die index te kopiëren. Hij neemt dan contact op met de FDP's.",
+    directlyOn: "Zijn FDP's worden nu door deze index gelezen.",
+    directlyOff: "Zijn FDP's worden weer via hem gekopieerd.",
+    listedBy: "Vermeld door",
+    copiedThrough: "Gekopieerd via {index}: deze index neemt er geen contact mee op.",
+    alsoListed: "Hier geregistreerd, en ook vermeld door deze indexen.",
+    readHere: "Door deze index zelf gelezen, en vermeld door deze indexen.",
+    child: "een onderliggende index van deze index",
+    deeper: "{n} niveaus lager",
   },
   sources: {
     stateHelp: {

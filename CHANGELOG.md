@@ -121,6 +121,22 @@ The first release will contain:
   state (`fdp-o:indexState`). The catalogue feed now has a record per FDP
   root (`dcat:service`), and `since` for the records that changed from a
   moment on.
+- **Indexes of indexes** (TASKS 16.3 to 16.8): another index can be a
+  child (`kind: index`; a ping from one is recognised and waits for an
+  administrator). The parent reads the child's directory and catalogue
+  feed (what changed since the last read, all of it every seventh read) and
+  copies each record under its FDP or source without contacting it; every
+  level below comes through, cycles and chains deeper than five are cut;
+  an FDP registered here stays read here. `FDPINDEX_PARENT_INDEXES` and
+  `FDPINDEX_PARENT_PING_DAYS` make an index ping its parents. Search's
+  `via` and `indexes`, the directory's `via`, `/index/entries/{uuid}/
+  memberships`, the index tree in `/index/entries/info`; feed records name
+  their source (`prov:hadPrimarySource`) and, for copies, the child's
+  record and `fdp-o:indexedVia`; SPARQL's provenance graph lists what each
+  index below lists. The option to harvest a child's FDPs directly; health
+  reports of copies say so. Client: the Index filter, the directory's
+  Listed by filter, a child index's page, Listed by on an FDP's page.
+  Migration 0025.
 - **The network's benchmarks** (TASKS 15.10): the FAIR Testing Resources
   benchmarks a network profile names (ERDERA's Onboarding Benchmark, for
   one) run through FAIR Champion on every record they apply to, read from

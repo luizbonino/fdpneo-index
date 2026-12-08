@@ -70,7 +70,19 @@ export const pt: Messages = {
     },
     permitFilter: "Mostrar",
     kindFilter: "Tipo",
-    kinds: { all: "Todos os tipos", fdp: "FAIR Data Points", dcat: "Fontes DCAT" },
+    kinds: {
+      all: "Todos os tipos",
+      fdp: "FAIR Data Points",
+      dcat: "Fontes DCAT",
+      index: "Índices",
+    },
+    viaFilter: "Listado por",
+    via: { all: "Qualquer índice", self: "Este próprio índice" },
+    indexBadge: "Índice",
+    indexBadgeTitle: "Outro índice de FAIR Data Points, que este índice lê",
+    through: "Através de um índice",
+    throughTitle:
+      "Listado por um índice filho; os seus metadados são copiados através desse índice",
     byStatus: "Por estado",
     columns: {
       fdp: "FAIR Data Point",
@@ -206,14 +218,20 @@ export const pt: Messages = {
     kinds: {
       fdp: "Um FAIR Data Point",
       dcat: "Um catálogo ou registo DCAT",
+      index: "Outro índice",
     },
     kindHelp: {
       fdp: "Um servidor que implementa a especificação FAIR Data Point. Também se pode anunciar por ping.",
       dcat: "O catálogo de um portal de dados, um ficheiro DCAT (também gzip) ou o endereço de um único conjunto de dados, distribuição ou catálogo em RDF. O índice segue as ligações DCAT a partir daí para baixo. Um administrador aprova-o antes de ser recolhido.",
+      index:
+        "Outro índice de FAIR Data Points que publica os seus FDP e os respetivos metadados (um FDPneo Index, por exemplo). Este índice lê o seu catálogo e não contacta os seus FDP. Um administrador aprova-o antes de ser lido.",
     },
     dcatAddressLabel: "Endereço do catálogo, ficheiro ou registo",
     dcatNowHelp:
       "Indique o endereço de um catálogo, ficheiro ou registo DCAT. O índice lê-o de imediato e diz-lhe o que encontrou; um administrador aprova-o antes de ser recolhido.",
+    indexAddressLabel: "Endereço do índice",
+    indexNowHelp:
+      "Indique o endereço raiz de outro índice. O índice verifica que este se descreve como índice; um administrador aprova-o antes de os seus FDP serem lidos.",
     add: "Registar e verificar",
     checking: "A verificar…",
     added: "{url} adicionado; a verificar em segundo plano.",
@@ -835,6 +853,11 @@ export const pt: Messages = {
     sourceKindHelp:
       "Os FAIR Data Points descrevem-se a si próprios e aos seus metadados como pede a especificação FDP. As fontes DCAT são portais de dados, catálogos e registos isolados que publicam DCAT sem serem FAIR Data Points.",
     sourceKinds: { all: "Todas as fontes", fdp: "FAIR Data Points", dcat: "Fontes DCAT" },
+    indexes: {
+      title: "Índice",
+      help: "Que índice lista o que encontra: este índice diretamente, ou um índice abaixo dele (com tudo o que está abaixo desse). Escolha vários para os combinar.",
+      self: "Este índice diretamente",
+    },
     sourceFacet: "Fonte",
     sourceFacetHelp: "O FAIR Data Point ou a fonte DCAT de onde os metadados foram recolhidos.",
     dcatBadge: "DCAT",
@@ -1112,6 +1135,8 @@ export const pt: Messages = {
     failuresTitle: "Páginas que não foi possível ler",
     notApplicable:
       "Esta é uma fonte DCAT: as verificações face à especificação FDP (contentores LDP e as suas ligações, catálogos sem filhos) não se aplicam.",
+    copied:
+      "São cópias obtidas através de um índice filho, que lê o próprio FDP: cabe a esse índice reportar as verificações face à especificação FDP e as páginas que falharam.",
     failures: {
       "not-found": "Não encontradas (404, 410)",
       "http-error": "Outros erros HTTP",
@@ -1261,6 +1286,44 @@ export const pt: Messages = {
     runHelp:
       "Um registo deste FDP, pelo seu endereço; vazio: o próprio FDP. Passa à frente do trabalho agendado.",
     queued: "Nenhuma execução em fila | Uma execução em fila | {n} execuções em fila",
+  },
+  hierarchy: {
+    stateHelp: {
+      ACTIVE: "Descreveu-se como índice numa verificação recente.",
+      INVALID: "Respondeu, mas não se descreveu como índice (fdp-o:FAIRDataPointIndex).",
+    },
+    stateThrough: "Tal como o índice filho que o lista o encontrou da última vez.",
+    copiesUnder:
+      "As suas cópias são guardadas sob os FDP e fontes que lista; as páginas destes mostram-nas.",
+    optionsThrough:
+      "Copiado através de um índice filho: é o filho que o recolhe, pelo que as opções de recolha deste índice não se aplicam.",
+    title: "Índice filho",
+    lead: "Este índice lê o catálogo e o diretório do índice filho; não contacta os FDP que este lista.",
+    notRead: "Ainda não lido: o índice filho é lido assim que for aceite.",
+    iri: "IRI do índice",
+    members: "Lista",
+    membersCount: "{n} FDP ou fonte | {n} FDP e fontes",
+    dropped: "Excluídos",
+    droppedHelp:
+      "Listados através deste próprio índice (um ciclo) ou a mais de cinco índices de profundidade.",
+    feed: "Feed do catálogo",
+    noFeed: "Não publica nenhum: ative aí a pesquisa, ou leia os seus FDP diretamente.",
+    lastFullRead: "Última leitura completa",
+    never: "Ainda não",
+    below: "Índices abaixo",
+    itsFdps: "Os seus FDP",
+    search: "Pesquisar nos seus registos",
+    directly: "Recolher os seus FDP diretamente",
+    directlyHelp:
+      "Este índice passa então a verificar e recolher ele próprio os FDP do índice filho, com atualidade e verificações próprias, em vez de os copiar através do filho. Contacta os FDP.",
+    directlyOn: "Os seus FDP são agora lidos por este índice.",
+    directlyOff: "Os seus FDP voltam a ser copiados através dele.",
+    listedBy: "Listado por",
+    copiedThrough: "Copiado através de {index}: este índice não o contacta.",
+    alsoListed: "Registado aqui, e também listado por estes índices.",
+    readHere: "Lido por este próprio índice, e listado por estes índices.",
+    child: "um filho deste índice",
+    deeper: "{n} níveis abaixo",
   },
   sources: {
     stateHelp: {

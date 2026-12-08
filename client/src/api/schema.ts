@@ -615,6 +615,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/index/entries/{entry_id}/memberships": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The indexes that list an entry
+     * @description The indexes below this one that list the FDP or source (TASKS 16.6), the nearest
+     *     first: its child index (depth 1) and the indexes below that child (2, 3, …).
+     */
+    get: operations["get_memberships_index_entries__entry_id__memberships_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/index/events/{event_id}": {
     parameters: {
       query?: never;
@@ -806,6 +827,10 @@ export interface paths {
      *     `collapse=true` (one hit per group of copies across FDPs; `totalResults`
      *     counts groups, `resources` the resources), every hit lists its copies in
      *     other FDPs (`duplicates`, `duplicateCount`),
+     *     `source=fdp|dcat` (kinds of source), `via` (repeatable: `self` for what is
+     *     registered with this index itself, or the IRI of an index below it, which
+     *     takes in everything below that index; an index with child indexes answers
+     *     `indexes`, the matches per index, nested by `parent`),
      *     `fdpState=ACTIVE`, `sort`, `page`, `size`,
      *     `facets` (comma-separated, or `none`) and `facetSize`. With `highlight=true`,
      *     each hit has `highlight`: its title and description as text segments with
@@ -1812,6 +1837,48 @@ export interface components {
        */
       status: "running" | "done";
     };
+    /**
+     * ChildIndexView
+     * @description A child index as its last reading left it (TASKS 16.4).
+     */
+    ChildIndexView: {
+      /** Directory */
+      directory: string;
+      /**
+       * Dropped
+       * @description Listed through this index itself (a cycle) or too deep
+       */
+      dropped: number;
+      /**
+       * Feed
+       * @description Its catalogue feed; null: it publishes none
+       */
+      feed: string | null;
+      /**
+       * Harvestdirectly
+       * @description Its FDPs are read by this index itself, not copied through it
+       */
+      harvestDirectly: boolean;
+      /**
+       * Indexes
+       * @description The indexes below it, as it says
+       */
+      indexes: components["schemas"]["IndexNodeView"][];
+      /** Iri */
+      iri: string;
+      /** Lastfullread */
+      lastFullRead: string | null;
+      /**
+       * Members
+       * @description FDPs and sources it lists
+       */
+      members: number;
+      /**
+       * Readsince
+       * @description The next read takes what changed since
+       */
+      readSince: string | null;
+    };
     /** Choice */
     Choice: {
       /**
@@ -1947,8 +2014,13 @@ export interface components {
         [key: string]: number;
       };
       /**
+       * Indexes
+       * @description The indexes below this one (TASKS 16.6): its children (uuid set) and what they say lies below them (parent set); empty without children
+       */
+      indexes?: components["schemas"]["IndexTreeView"][];
+      /**
        * Kinds
-       * @description Entries per kind of source: fdp, dcat (TASKS 12.5)
+       * @description Entries per kind: fdp, dcat (TASKS 12.5), index (TASKS 16.4)
        */
       kinds?: {
         [key: string]: number;
@@ -2011,19 +2083,27 @@ export interface components {
       clientUrl: string;
       /**
        * Kind
-       * @description fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2), which always waits for an administrator's approval
+       * @description fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2). index: another index of FAIR Data Points (TASKS 16.4). DCAT sources and indexes always wait for an administrator's approval; an FDP URL that describes an index becomes one
        * @default fdp
        * @enum {string}
        */
-      kind: "fdp" | "dcat";
+      kind: "fdp" | "dcat" | "index";
       options?: components["schemas"]["EntryOptionsRequest"] | null;
       permit?: components["schemas"]["EntryPermit"] | null;
     };
     /** EntryDetailView */
     EntryDetailView: {
+      /** @description For an index: its reading */
+      childIndex?: components["schemas"]["ChildIndexView"] | null;
       /** Clienturl */
       clientUrl: string;
       currentMetadata: components["schemas"]["RepositoryMetadataView"] | null;
+      /**
+       * Direct
+       * @description Registered with this index itself
+       * @default true
+       */
+      direct: boolean;
       /** Events */
       events: components["schemas"]["EventView"][];
       /** Expiredtime */
@@ -2032,7 +2112,7 @@ export interface components {
       health?: components["schemas"]["HealthView"] | null;
       /**
        * Kind
-       * @description fdp, or dcat: a DCAT source (TASKS 12.2)
+       * @description fdp; dcat: a DCAT source (TASKS 12.2); index: a child index (TASKS 16.4)
        * @default fdp
        */
       kind: string;
@@ -2048,6 +2128,11 @@ export interface components {
       registrationTime: string;
       /** State */
       state: string;
+      /**
+       * Through
+       * @description The child index (entry UUID) its copies come from
+       */
+      through?: string | null;
       /** Uuid */
       uuid: string;
     };
@@ -2060,6 +2145,8 @@ export interface components {
       country?: string | null;
       /** Harvest */
       harvest?: boolean | null;
+      /** Harvestdirectly */
+      harvestDirectly?: boolean | null;
       /** Harvestinterval */
       harvestInterval?: string | null;
       /** Harvestorigins */
@@ -2091,6 +2178,11 @@ export interface components {
        * @description True: the pages above were set for this FDP; false: the defaults
        */
       harvestBudgetSet: boolean;
+      /**
+       * Harvestdirectly
+       * @description A child index: its FDPs are read by this index itself (TASKS 16.7)
+       */
+      harvestDirectly?: boolean | null;
       /**
        * Harvestinterval
        * @description Harvest again at least this often (ISO-8601 duration); null: when changed
@@ -2181,11 +2273,17 @@ export interface components {
     EntryView: {
       /** Clienturl */
       clientUrl: string;
+      /**
+       * Direct
+       * @description Registered with this index itself; false: known because a child index lists it (TASKS 16.4)
+       * @default true
+       */
+      direct: boolean;
       /** Expiredtime */
       expiredTime?: string | null;
       /**
        * Kind
-       * @description fdp, or dcat: a DCAT source (TASKS 12.2)
+       * @description fdp; dcat: a DCAT source (TASKS 12.2); index: a child index (TASKS 16.4)
        * @default fdp
        */
       kind: string;
@@ -2198,6 +2296,11 @@ export interface components {
       registrationTime: string;
       /** State */
       state: string;
+      /**
+       * Through
+       * @description The child index (entry UUID) whose catalogue its copies come from; null when the index reads it itself
+       */
+      through?: string | null;
       /** Title */
       title?: string | null;
       /** Uuid */
@@ -2720,6 +2823,12 @@ export interface components {
        */
       complete: boolean | null;
       /**
+       * Copied
+       * @description The pages are copies taken through a child index, which walks the FDP itself: failed pages and stops are the child's to report (TASKS 16.7)
+       * @default false
+       */
+      copied: boolean;
+      /**
        * Failures
        * @description Pages that could not be read, by kind
        */
@@ -2738,7 +2847,7 @@ export interface components {
       };
       /**
        * Notapplicable
-       * @description Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6)
+       * @description Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6) and an FDP copied through a child index (TASKS 16.7)
        */
       notApplicable?: string[];
       /**
@@ -2954,6 +3063,18 @@ export interface components {
         [key: string]: (number | null)[];
       };
     };
+    /** IndexNodeView */
+    IndexNodeView: {
+      /** Iri */
+      iri: string;
+      /**
+       * Parent
+       * @description null: a child of the described index
+       */
+      parent?: string | null;
+      /** Title */
+      title?: string | null;
+    };
     /** IndexSettings */
     IndexSettings: {
       /** Autopermit */
@@ -2999,6 +3120,23 @@ export interface components {
        * @default false
        */
       verifiedPermit: boolean;
+    };
+    /** IndexTreeView */
+    IndexTreeView: {
+      /** Iri */
+      iri: string;
+      /**
+       * Parent
+       * @description null: a child of the described index
+       */
+      parent?: string | null;
+      /** Title */
+      title?: string | null;
+      /**
+       * Uuid
+       * @description The child's entry; null further down
+       */
+      uuid?: string | null;
     };
     /**
      * KeepRule
@@ -3086,6 +3224,29 @@ export interface components {
       source: "admin" | "stated" | "publisher" | "domain" | "server";
     };
     /**
+     * MembershipView
+     * @description An index that lists the entry (TASKS 16.6).
+     */
+    MembershipView: {
+      /**
+       * Child
+       * @description The child index (entry UUID) it is listed through
+       */
+      child: string;
+      /**
+       * Depth
+       * @description 1: a child of this index lists it; 2: that child's child
+       */
+      depth: number;
+      /**
+       * Index
+       * @description The listing index's IRI
+       */
+      index: string;
+      /** Title */
+      title?: string | null;
+    };
+    /**
      * MetadataHealthView
      * @description What the index found in an FDP's metadata (TASKS 15.8).
      */
@@ -3097,6 +3258,12 @@ export interface components {
       complete: boolean | null;
       /** Computedat */
       computedAt: string;
+      /**
+       * Copied
+       * @description The pages are copies taken through a child index, which walks the FDP itself: failed pages and stops are the child's to report (TASKS 16.7)
+       * @default false
+       */
+      copied: boolean;
       /**
        * Failures
        * @description Pages that could not be read, by kind
@@ -3121,7 +3288,7 @@ export interface components {
       };
       /**
        * Notapplicable
-       * @description Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6)
+       * @description Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6) and an FDP copied through a child index (TASKS 16.7)
        */
       notApplicable?: string[];
       /**
@@ -3715,11 +3882,11 @@ export interface components {
       clientUrl: string;
       /**
        * Kind
-       * @description fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2), which always waits for an administrator's approval
+       * @description fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2). index: another index of FAIR Data Points (TASKS 16.4). DCAT sources and indexes always wait for an administrator's approval; an FDP URL that describes an index becomes one
        * @default fdp
        * @enum {string}
        */
-      kind: "fdp" | "dcat";
+      kind: "fdp" | "dcat" | "index";
     };
     /**
      * RegistrationView
@@ -3918,6 +4085,11 @@ export interface components {
       source?: ("fdp" | "dcat")[];
       /** Types */
       types?: string[];
+      /**
+       * Via
+       * @description Indexes (TASKS 16.6): self for what is registered with this index itself, or the IRI of an index below it (everything below that index)
+       */
+      via?: string[];
     };
     /** SearchSettings */
     SearchSettings: {
@@ -4989,8 +5161,10 @@ export interface operations {
         page?: number;
         size?: number;
         sort?: string[] | null;
-        /** @description fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5) */
-        kind?: "" | "fdp" | "dcat";
+        /** @description fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5); index: child indexes only (TASKS 16.4) */
+        kind?: "" | "fdp" | "dcat" | "index";
+        /** @description self: entries registered with this index itself; an index's IRI: what that index lists, at any depth below this one (TASKS 16.6) */
+        via?: string;
       };
       header?: never;
       path?: never;
@@ -5456,6 +5630,37 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_memberships_index_entries__entry_id__memberships_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MembershipView"][];
+        };
       };
       /** @description Validation Error */
       422: {

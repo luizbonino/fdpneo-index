@@ -70,7 +70,14 @@ export const de: Messages = {
     },
     permitFilter: "Anzeigen",
     kindFilter: "Art",
-    kinds: { all: "Alle Arten", fdp: "FAIR Data Points", dcat: "DCAT-Quellen" },
+    kinds: { all: "Alle Arten", fdp: "FAIR Data Points", dcat: "DCAT-Quellen", index: "Indizes" },
+    viaFilter: "Verzeichnet von",
+    via: { all: "Jeder Index", self: "Dieser Index selbst" },
+    indexBadge: "Index",
+    indexBadgeTitle: "Ein anderer Index von FAIR Data Points, den dieser Index liest",
+    through: "Über einen Index",
+    throughTitle:
+      "Von einem untergeordneten Index verzeichnet; seine Metadaten werden über diesen Index kopiert",
     byStatus: "Nach Status",
     columns: {
       fdp: "FAIR Data Point",
@@ -207,14 +214,20 @@ export const de: Messages = {
     kinds: {
       fdp: "Einen FAIR Data Point",
       dcat: "Einen DCAT-Katalog oder -Datensatz",
+      index: "Einen anderen Index",
     },
     kindHelp: {
       fdp: "Ein Server, der die FAIR-Data-Point-Spezifikation umsetzt. Er kann sich auch per Ping anmelden.",
       dcat: "Der Katalog eines Datenportals, eine DCAT-Datei (auch gzip) oder die Adresse eines einzelnen Datensatzes, einer Distribution oder eines Katalogs in RDF. Der Index folgt den DCAT-Links von dort nach unten. Eine Administratorin oder ein Administrator gibt ihn frei, bevor er geerntet wird.",
+      index:
+        "Ein anderer Index von FAIR Data Points, der seine FDPs und deren Metadaten veröffentlicht (zum Beispiel ein FDPneo Index). Dieser Index liest seinen Katalog und kontaktiert seine FDPs nicht. Ein Administrator genehmigt ihn, bevor er gelesen wird.",
     },
     dcatAddressLabel: "Adresse des Katalogs, der Datei oder des Datensatzes",
     dcatNowHelp:
       "Geben Sie die Adresse eines DCAT-Katalogs, einer Datei oder eines einzelnen Datensatzes ein. Der Index liest sie sofort und sagt, was er gefunden hat; eine Administratorin oder ein Administrator gibt sie frei, bevor sie geerntet wird.",
+    indexAddressLabel: "Adresse des Index",
+    indexNowHelp:
+      "Geben Sie die Stammadresse eines anderen Index ein. Der Index prüft, ob er sich als Index beschreibt; ein Administrator genehmigt ihn, bevor seine FDPs gelesen werden.",
     add: "Registrieren und prüfen",
     checking: "Wird geprüft…",
     added: "{url} hinzugefügt; wird im Hintergrund geprüft.",
@@ -841,6 +854,11 @@ export const de: Messages = {
     sourceKindHelp:
       "FAIR Data Points beschreiben sich und ihre Metadaten, wie es die FDP-Spezifikation verlangt. DCAT-Quellen sind Datenportale, Kataloge und einzelne Datensätze, die DCAT veröffentlichen, ohne FAIR Data Points zu sein.",
     sourceKinds: { all: "Alle Quellen", fdp: "FAIR Data Points", dcat: "DCAT-Quellen" },
+    indexes: {
+      title: "Index",
+      help: "Welcher Index verzeichnet, was Sie finden: dieser Index direkt oder ein Index darunter (mit allem, was darunter liegt). Wählen Sie mehrere, um sie zu kombinieren.",
+      self: "Dieser Index direkt",
+    },
     sourceFacet: "Quelle",
     sourceFacetHelp:
       "Der FAIR Data Point oder die DCAT-Quelle, aus der die Metadaten geerntet wurden.",
@@ -1120,6 +1138,8 @@ export const de: Messages = {
     failuresTitle: "Seiten, die nicht gelesen werden konnten",
     notApplicable:
       "Dies ist eine DCAT-Quelle: Die Prüfungen gegen die FDP-Spezifikation (LDP-Container und ihre Links, Kataloge ohne Kinder) gelten nicht.",
+    copied:
+      "Dies sind Kopien, die über einen untergeordneten Index übernommen wurden, der den FDP selbst liest: Die Prüfungen gegen die FDP-Spezifikation und die fehlgeschlagenen Seiten meldet dieser Index.",
     failures: {
       "not-found": "Nicht gefunden (404, 410)",
       "http-error": "Andere HTTP-Fehler",
@@ -1271,6 +1291,45 @@ export const de: Messages = {
     runHelp:
       "Ein Datensatz dieses FDP, mit seiner Adresse; leer: der FDP selbst. Geht geplanter Arbeit vor.",
     queued: "Kein Lauf eingereiht | Ein Lauf eingereiht | {n} Läufe eingereiht",
+  },
+  hierarchy: {
+    stateHelp: {
+      ACTIVE: "Hat sich bei einer kürzlichen Prüfung als Index beschrieben.",
+      INVALID: "Hat geantwortet, sich aber nicht als Index beschrieben (fdp-o:FAIRDataPointIndex).",
+    },
+    stateThrough: "So, wie der untergeordnete Index, der ihn verzeichnet, ihn zuletzt vorfand.",
+    copiesUnder:
+      "Die Kopien liegen bei den FDPs und Quellen, die er verzeichnet; deren Seiten zeigen sie.",
+    optionsThrough:
+      "Über einen untergeordneten Index kopiert: Dieser erntet ihn, daher gelten die Ernteoptionen dieses Index nicht.",
+    title: "Untergeordneter Index",
+    lead: "Dieser Index liest Katalog und Verzeichnis des untergeordneten Index; er kontaktiert die dort verzeichneten FDPs nicht.",
+    notRead: "Noch nicht gelesen: Der untergeordnete Index wird gelesen, sobald er genehmigt ist.",
+    iri: "IRI des Index",
+    members: "Verzeichnet",
+    membersCount: "{n} FDP oder Quelle | {n} FDPs und Quellen",
+    dropped: "Ausgelassen",
+    droppedHelp:
+      "Über diesen Index selbst verzeichnet (ein Kreis) oder mehr als fünf Indizes tief.",
+    feed: "Katalog-Feed",
+    noFeed:
+      "Er veröffentlicht keinen: Schalten Sie dort die Suche ein oder lesen Sie seine FDPs direkt.",
+    lastFullRead: "Letzte vollständige Lesung",
+    never: "Noch nicht",
+    below: "Indizes darunter",
+    itsFdps: "Seine FDPs",
+    search: "Seine Datensätze durchsuchen",
+    directly: "Seine FDPs direkt ernten",
+    directlyHelp:
+      "Dieser Index prüft und erntet die FDPs des untergeordneten Index dann selbst, mit eigener Aktualität und eigenen Prüfungen, statt sie über ihn zu kopieren. Er kontaktiert dann die FDPs.",
+    directlyOn: "Seine FDPs werden jetzt von diesem Index gelesen.",
+    directlyOff: "Seine FDPs werden wieder über ihn kopiert.",
+    listedBy: "Verzeichnet von",
+    copiedThrough: "Über {index} kopiert: Dieser Index kontaktiert ihn nicht.",
+    alsoListed: "Hier registriert und auch von diesen Indizes verzeichnet.",
+    readHere: "Von diesem Index selbst gelesen und von diesen Indizes verzeichnet.",
+    child: "ein untergeordneter Index dieses Index",
+    deeper: "{n} Ebenen tiefer",
   },
   sources: {
     stateHelp: {

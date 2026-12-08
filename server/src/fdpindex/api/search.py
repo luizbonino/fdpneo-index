@@ -67,6 +67,7 @@ RESERVED = {
     "type",
     "fdp",
     "source",
+    "via",
     "fdpState",
     "lang",
     "sort",
@@ -200,6 +201,7 @@ def _params(request: Request, service: SearchService, lang: str) -> SearchParams
         types=[t for v in query.getlist("type") for t in v.split(",") if t],  # pyright: ignore[reportArgumentType]
         fdps=fdps,
         sources=sources,
+        via=[v for v in query.getlist("via") if v],
         filters=filters,
         ranges=ranges,
         temporal=temporal,
@@ -292,6 +294,10 @@ async def search(
     `collapse=true` (one hit per group of copies across FDPs; `totalResults`
     counts groups, `resources` the resources), every hit lists its copies in
     other FDPs (`duplicates`, `duplicateCount`),
+    `source=fdp|dcat` (kinds of source), `via` (repeatable: `self` for what is
+    registered with this index itself, or the IRI of an index below it, which
+    takes in everything below that index; an index with child indexes answers
+    `indexes`, the matches per index, nested by `parent`),
     `fdpState=ACTIVE`, `sort`, `page`, `size`,
     `facets` (comma-separated, or `none`) and `facetSize`. With `highlight=true`,
     each hit has `highlight`: its title and description as text segments with
@@ -413,6 +419,12 @@ class SearchRequest(BaseModel):
         description="Kinds of source (TASKS 12.5); empty: every kind, or FDPs only when the "
         "index shows DCAT sources apart",
     )
+    via: list[str] = Field(
+        default_factory=lambda: [],
+        max_length=50,
+        description="Indexes (TASKS 16.6): self for what is registered with this index "
+        "itself, or the IRI of an index below it (everything below that index)",
+    )
     fdp_state: str | None = Field(default=None, alias="fdpState")
     filters: list[FilterRequest] = Field(default_factory=lambda: [], max_length=50)
     sort: str = ""
@@ -434,6 +446,7 @@ def _structured(body: SearchRequest, service: SearchService, lang: str) -> Searc
         types=list(body.types),  # pyright: ignore[reportArgumentType]
         fdps=list(body.fdp),
         sources=list(body.source),
+        via=list(body.via),
         fdp_state=body.fdp_state,
         lang=lang,
         sort=body.sort,

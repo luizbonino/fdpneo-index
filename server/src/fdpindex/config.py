@@ -154,12 +154,21 @@ class Settings(BaseSettings):
     labels_max_bytes: int = Field(default=2 * 1024 * 1024, gt=0)
     # Public base URL (https://index.example.org), for absolute IRIs in the VoID description.
     public_url: str | None = None
+    # Indexes this index pings as their child (TASKS 16.4): their ping URLs, usually
+    # their root. Needs ``public_url``, which is the URL sent.
+    parent_indexes: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    parent_ping_days: float = Field(default=7, gt=0)
 
     # --- web -----------------------------------------------------------------
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     @field_validator(
-        "admin_tokens", "cors_origins", "labels_hosts", "labels_languages", mode="before"
+        "admin_tokens",
+        "cors_origins",
+        "labels_hosts",
+        "labels_languages",
+        "parent_indexes",
+        mode="before",
     )
     @classmethod
     def _comma_separated(cls, value: object) -> object:

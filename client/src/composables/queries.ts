@@ -13,6 +13,7 @@ export const keys = {
   entries: (q: EntryQuery) => ["entries", q] as const,
   counts: (permit: string) => ["counts", permit] as const,
   entry: (uuid: string) => ["entry", uuid] as const,
+  memberships: (uuid: string) => ["entry", uuid, "memberships"] as const,
   events: (uuid: string, page: number) => ["events", uuid, page] as const,
   data: (uuid: string) => ["data", uuid] as const,
   settings: ["settings"] as const,

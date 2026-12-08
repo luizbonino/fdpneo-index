@@ -28,6 +28,7 @@ from fdpindex.api.schemas import (
     CheckRequest,
     CheckRootView,
     CheckView,
+    ChildIndexView,
     DuplicateGroupView,
     EntriesInfoView,
     EntryCreateRequest,
@@ -44,7 +45,10 @@ from fdpindex.api.schemas import (
     HarvestWalkView,
     HealthReportView,
     HealthView,
+    IndexNodeView,
+    IndexTreeView,
     LocationView,
+    MembershipView,
     MetadataHealthView,
     PingRequest,
     RegisterRequest,
@@ -62,7 +66,7 @@ from fdpindex.catalog.feed import CatalogMeta
 from fdpindex.durations import format_duration, parse_duration
 from fdpindex.errors import BadRequest, Forbidden, NotFound, RateLimited, Unauthorized
 from fdpindex.geo import valid as valid_country
-from fdpindex.models import EntryPermit, EventType, IndexEntry
+from fdpindex.models import ChildIndex, EntryPermit, EventType, IndexEntry
 from fdpindex.precheck import PAGES, PER_PAGE, Check, CheckService
 from fdpindex.selection import build
 from fdpindex.service import DuplicateGroup, IndexService, api_state
@@ -196,11 +200,19 @@ async def service_info(
     threshold = await index.valid_threshold()
     entries = await index.all_entries([EntryPermit.ACCEPTED], public=True)
     feed = getattr(request.app.state, "catalog_feed", None)
+    copied = [e for e in entries if e.through_uuid is not None]
+    memberships = await index.memberships([e.uuid for e in copied])
+    via = {
+        e.uuid: [m.index_iri for m in memberships.get(e.uuid, []) if m.child_uuid == e.through_uuid]
+        for e in copied
+    }
     graph = directory_graph(
         base=base,
         meta=CatalogMeta.of(config),
         entries=[(entry, api_state(entry, threshold)) for entry in entries],
         feed_iri=f"{base}/index/catalog" if feed is not None else None,
+        via=via,
+        tree=await index.index_tree(),
     )
     return Response(
         graph.serialize(format=RDF_TYPES[media]), media_type=media, headers={"Vary": "Accept"}
@@ -276,8 +288,18 @@ async def list_entries(
     size: Annotated[int, Query(ge=1)] = 20,
     sort: Annotated[list[str] | None, Query()] = None,
     kind: Annotated[
-        Literal["", "fdp", "dcat"],
-        Query(description="fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5)"),
+        Literal["", "fdp", "dcat", "index"],
+        Query(
+            description="fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5); "
+            "index: child indexes only (TASKS 16.4)"
+        ),
+    ] = "",
+    via: Annotated[
+        str,
+        Query(
+            description="self: entries registered with this index itself; an index's IRI: "
+            "what that index lists, at any depth below this one (TASKS 16.6)"
+        ),
     ] = "",
 ) -> EntryPageView:
     size = min(size, MAX_PAGE_SIZE)
@@ -285,6 +307,7 @@ async def list_entries(
         permits=_permits(caller, permit),
         state=state,
         kind=kind,
+        via=via,
         query=q,
         sort=sort,
         page=page,
@@ -321,6 +344,7 @@ async def entries_info(index: Index, caller: Caller, permit: str = "accepted") -
     return EntriesInfoView(
         entries_count=await index.counts(permits, public=public),
         kinds=await index.kind_counts(permits, public=public),
+        indexes=[IndexTreeView.model_validate(node) for node in await index.index_tree()],
     )
 
 
@@ -388,9 +412,49 @@ async def _detail(index: IndexService, entry_id: UUID) -> EntryDetailView:
             harvest_budget_set=bool(entry.harvest_run_pages or entry.harvest_walk_pages),
             harvest_origins=list(entry.harvest_origins or []),
             source_keep=list(entry.source_keep) if entry.source_keep else None,
+            harvest_directly=child.harvest_directly
+            if entry.kind == "index" and (child := await index.child_index(entry.uuid))
+            else None,
         ),
         expired_time=instant(entry.expired_at),
         location=_location((await index.locate([entry])).get(entry.uuid)),
+        direct=entry.direct,
+        through=str(entry.through_uuid) if entry.through_uuid else None,
+        child_index=_child_view(await index.child_index(entry.uuid))
+        if entry.kind == "index"
+        else None,
+    )
+
+
+async def _memberships(index: IndexService, entry: IndexEntry) -> list[MembershipView]:
+    """The indexes below this one that list the entry; none to ask for an index's own."""
+    if entry.kind == "index":
+        return []
+    rows = (await index.memberships([entry.uuid])).get(entry.uuid, [])
+    if not rows:
+        return []
+    titles = {str(node["iri"]): node.get("title") for node in await index.index_tree()}
+    return [
+        MembershipView(
+            index=m.index_iri, title=titles.get(m.index_iri), depth=m.depth, child=str(m.child_uuid)
+        )
+        for m in rows
+    ]
+
+
+def _child_view(child: ChildIndex | None) -> ChildIndexView | None:
+    if child is None:
+        return None
+    return ChildIndexView(
+        iri=child.iri,
+        directory=child.directory,
+        feed=child.feed,
+        harvest_directly=child.harvest_directly,
+        members=child.members,
+        dropped=child.dropped,
+        indexes=[IndexNodeView.model_validate(node) for node in child.indexes or []],
+        last_full_read=instant(child.last_full_at),
+        read_since=instant(child.read_since),
     )
 
 
@@ -398,6 +462,19 @@ def _location(found: tuple[str, str] | None) -> LocationView | None:
     if found is None:
         return None
     return LocationView.model_validate({"country": found[0], "source": found[1]})
+
+
+@router.get(
+    "/index/entries/{entry_id}/memberships",
+    tags=["Index"],
+    response_model=list[MembershipView],
+    summary="The indexes that list an entry",
+)
+async def get_memberships(entry_id: UUID, index: Index, caller: Caller) -> list[MembershipView]:
+    """The indexes below this one that list the FDP or source (TASKS 16.6), the nearest
+    first: its child index (depth 1) and the indexes below that child (2, 3, …)."""
+    await _visible(index, caller, entry_id)
+    return await _memberships(index, await index.get_entry(entry_id))
 
 
 @router.get("/index/entries/{entry_id}", tags=["Index"], response_model=EntryDetailView)
@@ -511,6 +588,7 @@ async def _apply_options(index: IndexService, entry_id: UUID, options: EntryOpti
             if field in options.model_fields_set
         },
         source_keep=source_keep,
+        harvest_directly=options.harvest_directly,
     )
 
 

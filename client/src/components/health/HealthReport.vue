@@ -147,7 +147,7 @@ function requirement(item: HealthRequirement): string {
     </template>
 
     <p v-if="report.notApplicable?.length" class="muted small">
-      {{ t("health.notApplicable") }}
+      {{ report.copied ? t("health.copied") : t("health.notApplicable") }}
     </p>
 
     <template v-if="report.failures.length">

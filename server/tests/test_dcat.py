@@ -564,7 +564,7 @@ def test_the_directory_tells_dcat_sources_from_fdps(
 ) -> None:
     _with_a_dcat_source(search_api, network)
     info = search_api.client.get("/index/entries/info").json()
-    assert info["kinds"] == {"fdp": 1, "dcat": 1}
+    assert info["kinds"] == {"fdp": 1, "dcat": 1, "index": 0}
     only = search_api.client.get("/index/entries", params={"kind": "dcat"}).json()["content"]
     assert [e["kind"] for e in only] == ["dcat"]
     fdps = search_api.client.get("/index/entries", params={"kind": "fdp"}).json()["content"]

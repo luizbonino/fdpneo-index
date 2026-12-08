@@ -50,6 +50,9 @@ class PingRequest(BaseModel):
         return _http_url(value)
 
 
+KIND_DESCRIPTION = "fdp; dcat: a DCAT source (TASKS 12.2); index: a child index (TASKS 16.4)"
+
+
 class EntryView(_Api):
     uuid: str
     client_url: str = Field(serialization_alias="clientUrl")
@@ -61,7 +64,17 @@ class EntryView(_Api):
     last_retrieval_time: str | None = Field(serialization_alias="lastRetrievalTime")
     title: str | None = None
     expired_time: str | None = Field(default=None, serialization_alias="expiredTime")
-    kind: str = Field(default="fdp", description="fdp, or dcat: a DCAT source (TASKS 12.2)")
+    kind: str = Field(default="fdp", description=KIND_DESCRIPTION)
+    direct: bool = Field(
+        default=True,
+        description="Registered with this index itself; false: known because a child index "
+        "lists it (TASKS 16.4)",
+    )
+    through: str | None = Field(
+        default=None,
+        description="The child index (entry UUID) whose catalogue its copies come from; "
+        "null when the index reads it itself",
+    )
 
     @classmethod
     def of(cls, entry: IndexEntry, state: str) -> EntryView:
@@ -76,6 +89,8 @@ class EntryView(_Api):
             title=(entry.repository_metadata or {}).get("title"),
             expired_time=instant(entry.expired_at),
             kind=entry.kind,
+            direct=entry.direct,
+            through=str(entry.through_uuid) if entry.through_uuid else None,
         )
 
 
@@ -220,7 +235,12 @@ class HealthReportView(_Api):
         default_factory=lambda: [],
         serialization_alias="notApplicable",
         description="Finding codes that do not apply: the FDP specification's, for a DCAT "
-        "source (TASKS 12.6)",
+        "source (TASKS 12.6) and an FDP copied through a child index (TASKS 16.7)",
+    )
+    copied: bool = Field(
+        default=False,
+        description="The pages are copies taken through a child index, which walks the FDP "
+        "itself: failed pages and stops are the child's to report (TASKS 16.7)",
     )
 
 
@@ -309,6 +329,44 @@ class HealthView(_Api):
     consecutive_failures: int = Field(serialization_alias="consecutiveFailures")
 
 
+class MembershipView(_Api):
+    """An index that lists the entry (TASKS 16.6)."""
+
+    index: str = Field(description="The listing index's IRI")
+    title: str | None = None
+    depth: int = Field(description="1: a child of this index lists it; 2: that child's child")
+    child: str = Field(description="The child index (entry UUID) it is listed through")
+
+
+class IndexNodeView(_Api):
+    iri: str
+    title: str | None = None
+    parent: str | None = Field(default=None, description="null: a child of the described index")
+
+
+class IndexTreeView(IndexNodeView):
+    uuid: str | None = Field(default=None, description="The child's entry; null further down")
+
+
+class ChildIndexView(_Api):
+    """A child index as its last reading left it (TASKS 16.4)."""
+
+    iri: str
+    directory: str
+    feed: str | None = Field(description="Its catalogue feed; null: it publishes none")
+    harvest_directly: bool = Field(
+        serialization_alias="harvestDirectly",
+        description="Its FDPs are read by this index itself, not copied through it",
+    )
+    members: int = Field(description="FDPs and sources it lists")
+    dropped: int = Field(description="Listed through this index itself (a cycle) or too deep")
+    indexes: list[IndexNodeView] = Field(description="The indexes below it, as it says")
+    last_full_read: str | None = Field(serialization_alias="lastFullRead")
+    read_since: str | None = Field(
+        serialization_alias="readSince", description="The next read takes what changed since"
+    )
+
+
 class EntryDetailView(_Api):
     uuid: str
     client_url: str = Field(serialization_alias="clientUrl")
@@ -327,7 +385,14 @@ class EntryDetailView(_Api):
     location: LocationView | None = Field(
         default=None, description="Where the FDP is, and which source says so (TASKS 15.4)"
     )
-    kind: str = Field(default="fdp", description="fdp, or dcat: a DCAT source (TASKS 12.2)")
+    kind: str = Field(default="fdp", description=KIND_DESCRIPTION)
+    direct: bool = Field(default=True, description="Registered with this index itself")
+    through: str | None = Field(
+        default=None, description="The child index (entry UUID) its copies come from"
+    )
+    child_index: ChildIndexView | None = Field(
+        default=None, serialization_alias="childIndex", description="For an index: its reading"
+    )
 
 
 class LocationView(_Api):
@@ -375,6 +440,11 @@ class EntryOptionsView(_Api):
         description="A DCAT source's own rules of what to keep (TASKS 12.4); null: the "
         "network profile's",
     )
+    harvest_directly: bool | None = Field(
+        default=None,
+        serialization_alias="harvestDirectly",
+        description="A child index: its FDPs are read by this index itself (TASKS 16.7)",
+    )
 
 
 MAX_HARVEST_ORIGINS = 10
@@ -405,6 +475,8 @@ class EntryOptionsRequest(BaseModel):
     source_keep: list[KeepRule] | None = Field(
         default=None, alias="sourceKeep", max_length=MAX_RULES
     )
+    # TASKS 16.7: a child index's FDPs read by this index itself, not copied through it.
+    harvest_directly: bool | None = Field(default=None, alias="harvestDirectly")
 
     @field_validator("harvest_origins")
     @classmethod
@@ -448,10 +520,12 @@ class _UrlRequest(BaseModel):
 
 
 class RegisterRequest(_UrlRequest):
-    kind: Literal["fdp", "dcat"] = Field(
+    kind: Literal["fdp", "dcat", "index"] = Field(
         default="fdp",
         description="fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT "
-        "record (TASKS 12.2), which always waits for an administrator's approval",
+        "record (TASKS 12.2). index: another index of FAIR Data Points (TASKS 16.4). DCAT "
+        "sources and indexes always wait for an administrator's approval; an FDP URL that "
+        "describes an index becomes one",
     )
 
 
@@ -484,7 +558,12 @@ class EntriesInfoView(_Api):
     entries_count: dict[str, int] = Field(serialization_alias="entriesCount")
     kinds: dict[str, int] = Field(
         default_factory=lambda: {},
-        description="Entries per kind of source: fdp, dcat (TASKS 12.5)",
+        description="Entries per kind: fdp, dcat (TASKS 12.5), index (TASKS 16.4)",
+    )
+    indexes: list[IndexTreeView] = Field(
+        default_factory=lambda: [],
+        description="The indexes below this one (TASKS 16.6): its children (uuid set) and "
+        "what they say lies below them (parent set); empty without children",
     )
 
 

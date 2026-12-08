@@ -27,6 +27,7 @@ import {
   isPropertyFacet,
   propertyLabel,
   searchApi,
+  type IndexBucket,
   type Kind,
 } from "@/search/api";
 import {
@@ -49,6 +50,7 @@ import {
   removeFacet,
   toQuery,
   toggle,
+  toggleVia,
   type Chip,
   type SearchState,
   type SourceChoice,
@@ -234,6 +236,34 @@ const sourceChoice = computed<SourceChoice>(() => {
   const asked = data.value?.query.source ?? [];
   return asked.length === 1 ? (asked[0] ?? "all") : "all";
 });
+/** Indexes (TASKS 16.6): offered once the index has a child index; nested by parent. */
+const indexBuckets = computed(() => {
+  const buckets = data.value?.indexes ?? [];
+  const byValue = new Map(buckets.map((b) => [b.value, b]));
+  const depth = (bucket: IndexBucket): number => {
+    let level = 0;
+    let parent = bucket.parent;
+    while (parent && level < 6) {
+      level += 1;
+      parent = byValue.get(parent)?.parent;
+    }
+    return level;
+  };
+  return buckets.map((bucket) => ({
+    ...bucket,
+    depth: bucket.value === "self" ? 0 : depth(bucket),
+  }));
+});
+function indexLabel(value: string): string {
+  if (value === "self") return t("search.indexes.self");
+  const bucket = data.value?.indexes?.find((b) => b.value === value);
+  if (bucket?.label) return bucket.label;
+  try {
+    return new URL(value).host;
+  } catch {
+    return value;
+  }
+}
 function sourceCount(choice: SourceChoice): number {
   const counts = sourceKinds.value;
   if (!counts) return 0;
@@ -318,6 +348,7 @@ function chipLabel(chip: Chip): string {
     return `${facetTitle(chip.name)}: ${chip.value === "true" ? t("search.yes") : t("search.no")}`;
   }
   if (chip.name === "bbox") return t("search.area.chip", { box: chip.value.replace(/,/g, ", ") });
+  if (chip.name === "via") return `${t("search.indexes.title")}: ${indexLabel(chip.value)}`;
   if (chip.name === "temporal") {
     const [from, to] = chip.value.split("..");
     const period = formatPeriod({ start: from || null, end: to || null }, t);
@@ -571,6 +602,27 @@ const counters = computed(() => {
             />
             {{ t(`search.sourceKinds.${choice}`) }}
             <span class="muted small">{{ integer.format(sourceCount(choice)) }}</span>
+          </label>
+        </fieldset>
+
+        <fieldset v-if="indexBuckets.length" class="source-kind">
+          <legend>
+            {{ t("search.indexes.title") }}
+            <HelpTip :title="t('search.indexes.title')" :text="t('search.indexes.help')" />
+          </legend>
+          <label
+            v-for="bucket in indexBuckets"
+            :key="bucket.value"
+            class="active"
+            :style="{ paddingInlineStart: `calc(${bucket.depth} * var(--fair-space-4))` }"
+          >
+            <input
+              type="checkbox"
+              :checked="state.via.includes(bucket.value)"
+              @change="go(toggleVia(state, bucket.value))"
+            />
+            <span class="index-name">{{ indexLabel(bucket.value) }}</span>
+            <span class="muted small">{{ integer.format(bucket.count) }}</span>
           </label>
         </fieldset>
 
@@ -1074,6 +1126,10 @@ const counters = computed(() => {
 }
 .source-kind .active {
   padding: var(--fair-space-1) 0;
+}
+.index-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .dates {
   margin: 0;

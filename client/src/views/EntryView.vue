@@ -17,6 +17,8 @@ import CheckPanel from "@/components/health/CheckPanel.vue";
 import BenchmarkResults from "@/components/health/BenchmarkResults.vue";
 import HarvestHistory from "@/components/harvest/HarvestHistory.vue";
 import SourceRules from "@/components/harvest/SourceRules.vue";
+import IndexPanel from "@/components/hierarchy/IndexPanel.vue";
+import ListedBy from "@/components/hierarchy/ListedBy.vue";
 import ConformanceReport from "@/components/conformance/ConformanceReport.vue";
 import { absoluteTime, countryLabel, hostOf, relativeTime } from "@/utils/format";
 import { currentLocale } from "@/i18n";
@@ -225,13 +227,27 @@ async function remove() {
                   : t("sources.badge")
               }}
             </span>
+            <span
+              v-if="detail.kind === 'index'"
+              class="chip info"
+              :title="t('directory.indexBadgeTitle')"
+            >
+              {{ t("directory.indexBadge") }}
+            </span>
+            <span v-if="detail.through" class="chip neutral" :title="t('directory.throughTitle')">
+              {{ t("directory.through") }}
+            </span>
             <span v-if="detail.options && !detail.options.harvest" class="chip info">
               {{ t("entry.options.directoryOnly") }}
             </span>
             <span class="muted small">{{
-              detail.kind === "dcat" && ["ACTIVE", "INVALID"].includes(detail.state)
-                ? t(`sources.stateHelp.${detail.state}`)
-                : t(`state.help.${detail.state}`)
+              detail.through
+                ? t("hierarchy.stateThrough")
+                : detail.kind === "dcat" && ["ACTIVE", "INVALID"].includes(detail.state)
+                  ? t(`sources.stateHelp.${detail.state}`)
+                  : detail.kind === "index" && ["ACTIVE", "INVALID"].includes(detail.state)
+                    ? t(`hierarchy.stateHelp.${detail.state}`)
+                    : t(`state.help.${detail.state}`)
             }}</span>
             <StatusHelp :permits="session.isAdmin" />
           </div>
@@ -265,7 +281,8 @@ async function remove() {
             {{ t("entry.delete") }}
           </button>
         </div>
-        <div v-if="detail.options" class="row options">
+        <p v-if="detail.through" class="muted small">{{ t("hierarchy.optionsThrough") }}</p>
+        <div v-if="detail.options && !detail.through" class="row options">
           <label class="check">
             <input
               type="checkbox"
@@ -303,7 +320,10 @@ async function remove() {
             </select>
           </label>
         </div>
-        <div v-if="detail.options" class="row options">
+        <div
+          v-if="detail.options && !detail.through && detail.kind !== 'index'"
+          class="row options"
+        >
           <label class="row">
             <span class="small">{{ t("entry.options.runPages") }}</span>
             <input
@@ -348,8 +368,11 @@ async function remove() {
         </div>
       </section>
 
+      <IndexPanel v-if="detail.kind === 'index'" :entry="detail" />
+      <ListedBy v-else :entry="detail" />
+
       <SourceRules
-        v-if="session.isAdmin && detail.kind === 'dcat'"
+        v-if="session.isAdmin && detail.kind === 'dcat' && !detail.through"
         :uuid="detail.uuid"
         :rules="(detail.options?.sourceKeep as KeepRule[] | null | undefined) ?? null"
       />
@@ -377,7 +400,11 @@ async function remove() {
               </template>
               <dt>
                 {{
-                  detail.kind === "dcat" ? t("sources.registeredResource") : t("entry.repository")
+                  detail.kind === "dcat"
+                    ? t("sources.registeredResource")
+                    : detail.kind === "index"
+                      ? t("hierarchy.iri")
+                      : t("entry.repository")
                 }}
               </dt>
               <dd class="mono small">{{ detail.currentMetadata.repositoryUri }}</dd>
@@ -440,7 +467,9 @@ async function remove() {
                 })
           }}
         </p>
-        <p v-if="!detail.harvest?.nodes" class="muted">{{ t("entry.harvestNone") }}</p>
+        <p v-if="!detail.harvest?.nodes" class="muted">
+          {{ detail.kind === "index" ? t("hierarchy.copiesUnder") : t("entry.harvestNone") }}
+        </p>
         <template v-else>
           <p>
             {{
@@ -482,14 +511,17 @@ async function remove() {
         <HarvestHistory :uuid="detail.uuid" />
       </section>
 
-      <MetadataHealth v-if="detail.permit === 'ACCEPTED'" :uuid="detail.uuid" />
+      <MetadataHealth
+        v-if="detail.permit === 'ACCEPTED' && detail.kind !== 'index'"
+        :uuid="detail.uuid"
+      />
       <BenchmarkResults
-        v-if="detail.permit === 'ACCEPTED'"
+        v-if="detail.permit === 'ACCEPTED' && detail.kind !== 'index'"
         :uuid="detail.uuid"
         :client-url="detail.clientUrl"
       />
       <section
-        v-else-if="session.isAdmin && detail.kind !== 'dcat'"
+        v-else-if="session.isAdmin && detail.kind === 'fdp'"
         class="card stack"
         aria-labelledby="check-h"
       >
@@ -497,7 +529,10 @@ async function remove() {
         <p class="muted small">{{ t("check.reviewHelp") }}</p>
         <CheckPanel :url="detail.clientUrl" />
       </section>
-      <ConformanceReport v-if="detail.permit === 'ACCEPTED'" :uuid="detail.uuid" />
+      <ConformanceReport
+        v-if="detail.permit === 'ACCEPTED' && detail.kind !== 'index'"
+        :uuid="detail.uuid"
+      />
     </template>
   </div>
 </template>

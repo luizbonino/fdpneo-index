@@ -997,6 +997,90 @@
         "title": "CheckView",
         "type": "object"
       },
+      "ChildIndexView": {
+        "description": "A child index as its last reading left it (TASKS 16.4).",
+        "properties": {
+          "directory": {
+            "title": "Directory",
+            "type": "string"
+          },
+          "dropped": {
+            "description": "Listed through this index itself (a cycle) or too deep",
+            "title": "Dropped",
+            "type": "integer"
+          },
+          "feed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its catalogue feed; null: it publishes none",
+            "title": "Feed"
+          },
+          "harvestDirectly": {
+            "description": "Its FDPs are read by this index itself, not copied through it",
+            "title": "Harvestdirectly",
+            "type": "boolean"
+          },
+          "indexes": {
+            "description": "The indexes below it, as it says",
+            "items": {
+              "$ref": "#/components/schemas/IndexNodeView"
+            },
+            "title": "Indexes",
+            "type": "array"
+          },
+          "iri": {
+            "title": "Iri",
+            "type": "string"
+          },
+          "lastFullRead": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastfullread"
+          },
+          "members": {
+            "description": "FDPs and sources it lists",
+            "title": "Members",
+            "type": "integer"
+          },
+          "readSince": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The next read takes what changed since",
+            "title": "Readsince"
+          }
+        },
+        "required": [
+          "iri",
+          "directory",
+          "feed",
+          "harvestDirectly",
+          "members",
+          "dropped",
+          "indexes",
+          "lastFullRead",
+          "readSince"
+        ],
+        "title": "ChildIndexView",
+        "type": "object"
+      },
       "Choice": {
         "additionalProperties": false,
         "properties": {
@@ -1223,11 +1307,19 @@
             "title": "Entriescount",
             "type": "object"
           },
+          "indexes": {
+            "description": "The indexes below this one (TASKS 16.6): its children (uuid set) and what they say lies below them (parent set); empty without children",
+            "items": {
+              "$ref": "#/components/schemas/IndexTreeView"
+            },
+            "title": "Indexes",
+            "type": "array"
+          },
           "kinds": {
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Entries per kind of source: fdp, dcat (TASKS 12.5)",
+            "description": "Entries per kind: fdp, dcat (TASKS 12.5), index (TASKS 16.4)",
             "title": "Kinds",
             "type": "object"
           }
@@ -1399,10 +1491,11 @@
           },
           "kind": {
             "default": "fdp",
-            "description": "fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2), which always waits for an administrator's approval",
+            "description": "fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2). index: another index of FAIR Data Points (TASKS 16.4). DCAT sources and indexes always wait for an administrator's approval; an FDP URL that describes an index becomes one",
             "enum": [
               "fdp",
-              "dcat"
+              "dcat",
+              "index"
             ],
             "title": "Kind",
             "type": "string"
@@ -1436,6 +1529,17 @@
       },
       "EntryDetailView": {
         "properties": {
+          "childIndex": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChildIndexView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For an index: its reading"
+          },
           "clientUrl": {
             "title": "Clienturl",
             "type": "string"
@@ -1449,6 +1553,12 @@
                 "type": "null"
               }
             ]
+          },
+          "direct": {
+            "default": true,
+            "description": "Registered with this index itself",
+            "title": "Direct",
+            "type": "boolean"
           },
           "events": {
             "items": {
@@ -1490,7 +1600,7 @@
           },
           "kind": {
             "default": "fdp",
-            "description": "fdp, or dcat: a DCAT source (TASKS 12.2)",
+            "description": "fdp; dcat: a DCAT source (TASKS 12.2); index: a child index (TASKS 16.4)",
             "title": "Kind",
             "type": "string"
           },
@@ -1541,6 +1651,18 @@
             "title": "State",
             "type": "string"
           },
+          "through": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The child index (entry UUID) its copies come from",
+            "title": "Through"
+          },
           "uuid": {
             "title": "Uuid",
             "type": "string"
@@ -1585,6 +1707,17 @@
               }
             ],
             "title": "Harvest"
+          },
+          "harvestDirectly": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harvestdirectly"
           },
           "harvestInterval": {
             "anyOf": [
@@ -1681,6 +1814,18 @@
             "description": "True: the pages above were set for this FDP; false: the defaults",
             "title": "Harvestbudgetset",
             "type": "boolean"
+          },
+          "harvestDirectly": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A child index: its FDPs are read by this index itself (TASKS 16.7)",
+            "title": "Harvestdirectly"
           },
           "harvestInterval": {
             "anyOf": [
@@ -1885,6 +2030,12 @@
             "title": "Clienturl",
             "type": "string"
           },
+          "direct": {
+            "default": true,
+            "description": "Registered with this index itself; false: known because a child index lists it (TASKS 16.4)",
+            "title": "Direct",
+            "type": "boolean"
+          },
           "expiredTime": {
             "anyOf": [
               {
@@ -1898,7 +2049,7 @@
           },
           "kind": {
             "default": "fdp",
-            "description": "fdp, or dcat: a DCAT source (TASKS 12.2)",
+            "description": "fdp; dcat: a DCAT source (TASKS 12.2); index: a child index (TASKS 16.4)",
             "title": "Kind",
             "type": "string"
           },
@@ -1927,6 +2078,18 @@
           "state": {
             "title": "State",
             "type": "string"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The child index (entry UUID) whose catalogue its copies come from; null when the index reads it itself",
+            "title": "Through"
           },
           "title": {
             "anyOf": [
@@ -3067,6 +3230,12 @@
             "description": "The harvest read every page it found; null when not known",
             "title": "Complete"
           },
+          "copied": {
+            "default": false,
+            "description": "The pages are copies taken through a child index, which walks the FDP itself: failed pages and stops are the child's to report (TASKS 16.7)",
+            "title": "Copied",
+            "type": "boolean"
+          },
           "failures": {
             "description": "Pages that could not be read, by kind",
             "items": {
@@ -3092,7 +3261,7 @@
             "type": "object"
           },
           "notApplicable": {
-            "description": "Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6)",
+            "description": "Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6) and an FDP copied through a child index (TASKS 16.7)",
             "items": {
               "type": "string"
             },
@@ -3494,6 +3663,42 @@
         "title": "History",
         "type": "object"
       },
+      "IndexNodeView": {
+        "properties": {
+          "iri": {
+            "title": "Iri",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: a child of the described index",
+            "title": "Parent"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "title": "IndexNodeView",
+        "type": "object"
+      },
       "IndexSettings": {
         "additionalProperties": false,
         "properties": {
@@ -3601,6 +3806,54 @@
           "isDefault"
         ],
         "title": "IndexSettingsView",
+        "type": "object"
+      },
+      "IndexTreeView": {
+        "properties": {
+          "iri": {
+            "title": "Iri",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null: a child of the described index",
+            "title": "Parent"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The child's entry; null further down",
+            "title": "Uuid"
+          }
+        },
+        "required": [
+          "iri"
+        ],
+        "title": "IndexTreeView",
         "type": "object"
       },
       "KeepRule": {
@@ -3869,6 +4122,44 @@
         "title": "LocationView",
         "type": "object"
       },
+      "MembershipView": {
+        "description": "An index that lists the entry (TASKS 16.6).",
+        "properties": {
+          "child": {
+            "description": "The child index (entry UUID) it is listed through",
+            "title": "Child",
+            "type": "string"
+          },
+          "depth": {
+            "description": "1: a child of this index lists it; 2: that child's child",
+            "title": "Depth",
+            "type": "integer"
+          },
+          "index": {
+            "description": "The listing index's IRI",
+            "title": "Index",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "index",
+          "depth",
+          "child"
+        ],
+        "title": "MembershipView",
+        "type": "object"
+      },
       "MetadataHealthView": {
         "description": "What the index found in an FDP's metadata (TASKS 15.8).",
         "properties": {
@@ -3887,6 +4178,12 @@
           "computedAt": {
             "title": "Computedat",
             "type": "string"
+          },
+          "copied": {
+            "default": false,
+            "description": "The pages are copies taken through a child index, which walks the FDP itself: failed pages and stops are the child's to report (TASKS 16.7)",
+            "title": "Copied",
+            "type": "boolean"
           },
           "failures": {
             "description": "Pages that could not be read, by kind",
@@ -3925,7 +4222,7 @@
             "type": "object"
           },
           "notApplicable": {
-            "description": "Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6)",
+            "description": "Finding codes that do not apply: the FDP specification's, for a DCAT source (TASKS 12.6) and an FDP copied through a child index (TASKS 16.7)",
             "items": {
               "type": "string"
             },
@@ -5258,10 +5555,11 @@
           },
           "kind": {
             "default": "fdp",
-            "description": "fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2), which always waits for an administrator's approval",
+            "description": "fdp: a FAIR Data Point. dcat: a DCAT catalogue, dump or single DCAT record (TASKS 12.2). index: another index of FAIR Data Points (TASKS 16.4). DCAT sources and indexes always wait for an administrator's approval; an FDP URL that describes an index becomes one",
             "enum": [
               "fdp",
-              "dcat"
+              "dcat",
+              "index"
             ],
             "title": "Kind",
             "type": "string"
@@ -5699,6 +5997,15 @@
               "type": "string"
             },
             "title": "Types",
+            "type": "array"
+          },
+          "via": {
+            "description": "Indexes (TASKS 16.6): self for what is registered with this index itself, or the IRI of an index below it (everything below that index)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Via",
             "type": "array"
           }
         },
@@ -7616,19 +7923,32 @@
             }
           },
           {
-            "description": "fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5)",
+            "description": "fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5); index: child indexes only (TASKS 16.4)",
             "in": "query",
             "name": "kind",
             "required": false,
             "schema": {
               "default": "",
-              "description": "fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5)",
+              "description": "fdp: FAIR Data Points only; dcat: DCAT sources only (TASKS 12.5); index: child indexes only (TASKS 16.4)",
               "enum": [
                 "",
                 "fdp",
-                "dcat"
+                "dcat",
+                "index"
               ],
               "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "description": "self: entries registered with this index itself; an index's IRI: what that index lists, at any depth below this one (TASKS 16.6)",
+            "in": "query",
+            "name": "via",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "self: entries registered with this index itself; an index's IRI: what that index lists, at any depth below this one (TASKS 16.6)",
+              "title": "Via",
               "type": "string"
             }
           }
@@ -8388,6 +8708,54 @@
         ]
       }
     },
+    "/index/entries/{entry_id}/memberships": {
+      "get": {
+        "description": "The indexes below this one that list the FDP or source (TASKS 16.6), the nearest\nfirst: its child index (depth 1) and the indexes below that child (2, 3, \u2026).",
+        "operationId": "get_memberships_index_entries__entry_id__memberships_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MembershipView"
+                  },
+                  "title": "Response Get Memberships Index Entries  Entry Id  Memberships Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The indexes that list an entry",
+        "tags": [
+          "Index"
+        ]
+      }
+    },
     "/index/events/{event_id}": {
       "get": {
         "operationId": "get_event_index_events__event_id__get",
@@ -8763,7 +9131,7 @@
     },
     "/index/search": {
       "get": {
-        "description": "Faceted search over every accepted FDP's harvested DCAT metadata.\n\nFilters: every facet field (`theme`, `keyword`, `publisher`, `format`,\n`license`, `accessRights`, \u2026) is a repeatable parameter; values within a\nfield are ORed, fields are ANDed, `!value` excludes. Any property found in\nthe harvested metadata is a facet and filter too, named `prop:<IRI>`\n(see `/index/search/properties`). Also `type`, `fdp`,\n`issuedFrom`/`issuedTo`, `modifiedFrom`/`modifiedTo`,\n`harvestedFrom`/`harvestedTo`, `temporalFrom`/`temporalTo` (years, months or\ndates; a resource matches when its temporal coverage overlaps the period),\n`<field>Min`/`<field>Max` for number fields (`recordsMin=1000`),\n`semantic=off|hybrid|only` where the index has semantic search on (by\ndefault hybrid: full text and meaning fused; the response says so in\n`semantic`),\n`cursor=*` for keyset paging through every result (then each response's\n`nextCursor`; with `sort=modified|issued|title|harvested`),\n`collapse=true` (one hit per group of copies across FDPs; `totalResults`\ncounts groups, `resources` the resources), every hit lists its copies in\nother FDPs (`duplicates`, `duplicateCount`),\n`fdpState=ACTIVE`, `sort`, `page`, `size`,\n`facets` (comma-separated, or `none`) and `facetSize`. With `highlight=true`,\neach hit has `highlight`: its title and description as text segments with\nthe matching words marked (`{\"text\", \"match\"}`), never HTML.\n\nWith `output` (`jsonld`, `ttl`, `nt`, `rdf`; not `format`, which is the file\nformat filter) or an RDF `Accept` header, the results as a `dcat:Catalog` of\nthe hits. Paging links are in the `Link`\nheader: `first`, `prev` and `next`, or the next cursor.",
+        "description": "Faceted search over every accepted FDP's harvested DCAT metadata.\n\nFilters: every facet field (`theme`, `keyword`, `publisher`, `format`,\n`license`, `accessRights`, \u2026) is a repeatable parameter; values within a\nfield are ORed, fields are ANDed, `!value` excludes. Any property found in\nthe harvested metadata is a facet and filter too, named `prop:<IRI>`\n(see `/index/search/properties`). Also `type`, `fdp`,\n`issuedFrom`/`issuedTo`, `modifiedFrom`/`modifiedTo`,\n`harvestedFrom`/`harvestedTo`, `temporalFrom`/`temporalTo` (years, months or\ndates; a resource matches when its temporal coverage overlaps the period),\n`<field>Min`/`<field>Max` for number fields (`recordsMin=1000`),\n`semantic=off|hybrid|only` where the index has semantic search on (by\ndefault hybrid: full text and meaning fused; the response says so in\n`semantic`),\n`cursor=*` for keyset paging through every result (then each response's\n`nextCursor`; with `sort=modified|issued|title|harvested`),\n`collapse=true` (one hit per group of copies across FDPs; `totalResults`\ncounts groups, `resources` the resources), every hit lists its copies in\nother FDPs (`duplicates`, `duplicateCount`),\n`source=fdp|dcat` (kinds of source), `via` (repeatable: `self` for what is\nregistered with this index itself, or the IRI of an index below it, which\ntakes in everything below that index; an index with child indexes answers\n`indexes`, the matches per index, nested by `parent`),\n`fdpState=ACTIVE`, `sort`, `page`, `size`,\n`facets` (comma-separated, or `none`) and `facetSize`. With `highlight=true`,\neach hit has `highlight`: its title and description as text segments with\nthe matching words marked (`{\"text\", \"match\"}`), never HTML.\n\nWith `output` (`jsonld`, `ttl`, `nt`, `rdf`; not `format`, which is the file\nformat filter) or an RDF `Accept` header, the results as a `dcat:Catalog` of\nthe hits. Paging links are in the `Link`\nheader: `first`, `prev` and `next`, or the next cursor.",
         "operationId": "search_index_search_get",
         "parameters": [
           {

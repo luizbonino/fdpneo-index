@@ -7,7 +7,9 @@ released together, with one version.
 
 ## [Unreleased]
 
-The first release will contain:
+## [0.1.0] - 2026-12-09
+
+The first release:
 
 - **Directory**: the Java FAIR Data Point index's API (`POST /` pings,
   `/index/*`), entries, approvals, settings, webhooks with retries, and an

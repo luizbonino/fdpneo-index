@@ -43,8 +43,8 @@ well:
   `dcat:accessService` as they apply). Describe the resources in the
   document, or at their own URLs on your site: the index fetches a linked
   resource only when nothing it read describes it.
-- Page a large catalogue with Hydra (`hydra:next` on the page) or a
-  `Link: <…>; rel="next"` header. A next page given as a string (as older
+- Page a large catalogue with Hydra (`hydra:next` on the page), the Linked
+  Data API's `xhv:next`, or a `Link: <…>; rel="next"` header. A next page given as a string (as older
   CKAN DCAT does) is followed too, when it is an address or one relative to
   the page (`?page=2`). Every page counts against the index's page limits.
 - A dump may be gzip, also made of several members (`pigz`, `cat a.gz b.gz`).

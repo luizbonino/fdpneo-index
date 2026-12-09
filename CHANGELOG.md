@@ -160,6 +160,8 @@ The first release will contain:
   the others in turn: an FDP or source with both IPv6 and IPv4 addresses was
   unreachable from a host without IPv6 (Docker's default) when its IPv6
   address sorted first (datos.gob.es).
+- **DCAT sources** paged with the Linked Data API's `xhv:next` (the XHTML
+  vocabulary's link, as datos.gob.es pages) are read page after page.
 - **The network's benchmarks** (TASKS 15.10): the FAIR Testing Resources
   benchmarks a network profile names (ERDERA's Onboarding Benchmark, for
   one) run through FAIR Champion on every record they apply to, read from

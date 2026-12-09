@@ -762,15 +762,22 @@ async def test_a_source_that_answers_empty_keeps_what_it_had(
 
 
 @pytest.mark.parametrize(
-    "link", ['"{P}/api/datasets?page=2"', '"?page=2"', "<{P}/api/datasets?page=2>"]
+    ("predicate", "link"),
+    [
+        ("hydra:nextPage", '"{P}/api/datasets?page=2"'),
+        ("hydra:nextPage", '"?page=2"'),
+        ("hydra:nextPage", "<{P}/api/datasets?page=2>"),
+        # The Linked Data API's paging (datos.gob.es).
+        ("<http://www.w3.org/1999/xhtml/vocab#next>", "<{P}/api/datasets?page=2>"),
+    ],
 )
-async def test_a_next_page_given_as_a_string_is_followed(
-    services: Services, network: FakeNetwork, link: str
+async def test_a_next_page_is_followed(
+    services: Services, network: FakeNetwork, predicate: str, link: str
 ) -> None:
     page1 = f"""{PREFIXES}
     <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/a> .
     <{P}/dataset/a> a dcat:Dataset ; dct:title "A" .
-    <{P}/api/datasets?page=1> hydra:nextPage {link.format(P=P)} .
+    <{P}/api/datasets?page=1> {predicate} {link.format(P=P)} .
     """
     page2 = f"""{PREFIXES}
     <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/b> .

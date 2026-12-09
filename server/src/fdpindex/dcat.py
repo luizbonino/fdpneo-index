@@ -22,8 +22,9 @@ and the non-DCAT things it refers to that the document describes (a
 publisher, a contact point), is one node keyed by its IRI. A linked resource
 is fetched only when nothing read so far describes it (no triple but its
 type), and only on the source's own site or sites an administrator allowed
-(ADR-0002). Pages follow ``hydra:next``, ``hydra:nextPage`` and a ``Link:
-rel="next"`` header.
+(ADR-0002). Pages follow ``hydra:next``, ``hydra:nextPage``, ``xhv:next`` (the
+XHTML vocabulary's link, as the Linked Data API pages with it: datos.gob.es) and
+a ``Link: rel="next"`` header.
 
 Blank-node DCAT resources get a skolem IRI of the index's own (§5.3), from
 their ``dct:identifier`` when they have one, else from their content.
@@ -89,6 +90,7 @@ log = structlog.get_logger(__name__)
 
 DCAT = DCAT3  # DCAT 3: dcat:DatasetSeries, dcat:seriesMember, dcat:resource
 HYDRA = Namespace("http://www.w3.org/ns/hydra/core#")
+XHV = Namespace("http://www.w3.org/1999/xhtml/vocab#")
 
 CATALOG = DCAT.Catalog
 DATASET = DCAT.Dataset
@@ -131,7 +133,7 @@ IMPLIED: dict[URIRef, URIRef] = {
 LINKS: frozenset[URIRef] = frozenset(
     {p for predicates in NAVIGATION.values() for p in predicates} | {DCAT.servesDataset}
 )
-NEXT_PAGE = (HYDRA.next, HYDRA.nextPage)
+NEXT_PAGE = (HYDRA.next, HYDRA.nextPage, XHV.next)
 # Formats by file name, for files served as text/plain or application/octet-stream.
 SUFFIXES = (
     (".ttl", "text/turtle"),

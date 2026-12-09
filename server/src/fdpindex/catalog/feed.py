@@ -193,7 +193,21 @@ class CatalogFeed:
                 )
             )
         if since is not None:
-            conditions.append(R.harvested_at >= since)
+            changed: ColumnElement[bool] = R.harvested_at >= since
+            if pack is not None:
+                # With a minimum, a record shows once it conforms: that is a change too,
+                # though its metadata is as harvested before.
+                changed = or_(
+                    changed,
+                    exists(
+                        select(ConformanceResult.id).where(
+                            ConformanceResult.public_id == R.public_id,
+                            ConformanceResult.pack == pack,
+                            ConformanceResult.validated_at >= since,
+                        )
+                    ),
+                )
+            conditions.append(changed)
         if until is not None:
             conditions.append(R.harvested_at <= until)
         return conditions
@@ -321,6 +335,9 @@ class CatalogFeed:
         entries = {r.entry_uuid for r in records}
         # Whose copies they are; a copy through a child index was made by the child's harvest.
         harvested_by: dict[UUID, UUID] = {}
+        # A child index's own records (its feed named no source for them): they came
+        # through that index, which a parent above must see to cut a cycle.
+        own_of_index: dict[UUID, str] = {}
         for uuid, kind, repository, client_url, through in (
             await session.execute(
                 select(
@@ -333,6 +350,8 @@ class CatalogFeed:
             )
         ).all():
             harvested_by[uuid] = through or uuid
+            if kind == "index":
+                own_of_index[uuid] = str(repository or client_url)
             for record in records:
                 if record.entry_uuid == uuid and kind != "index":
                     record.primary_source = str(repository or client_url)
@@ -370,6 +389,8 @@ class CatalogFeed:
             harvests = by_entry.get(harvested_by.get(record.entry_uuid, record.entry_uuid))
             record.harvest_id = harvests.at(record.fetched_at) if harvests else None
             record.via = chains.get(record.entry_uuid, [])
+            if record.entry_uuid in own_of_index:
+                record.via = [own_of_index[record.entry_uuid]]
         if self._specs is None:
             return
         specs = await self._specs()

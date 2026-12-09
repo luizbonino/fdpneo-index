@@ -225,6 +225,43 @@ async def test_a_report_follows_each_walk(services: Services) -> None:
     assert await services.index.metadata_health(entry_id) is None
 
 
+async def test_a_profile_changed_during_a_report_leaves_it_due(services: Services) -> None:
+    """The report is read with one profile and the profile changes meanwhile: due again."""
+    from fdpindex.network import Expectations
+
+    await ping(services)
+    entry_id = await _entry_id(services)
+    profiles = iter([Expectations(), Expectations(reach="distribution")])
+
+    async def expectations() -> Expectations:
+        return next(profiles, Expectations(reach="distribution"))
+
+    services.index.expectations = expectations
+    assert await services.index.schedule_health() == 1
+    await services.jobs.drain()
+    health = await services.index.metadata_health(entry_id)
+    assert health is not None and health.report is not None and health.computed_at is None
+    assert await services.index.schedule_health() == 1  # computed again, with the new one
+    await services.jobs.drain()
+    health = await services.index.metadata_health(entry_id)
+    assert health is not None and health.computed_at is not None
+
+
+async def test_a_report_that_fails_waits_for_the_next_walk(
+    services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One FDP whose report cannot be computed does not take a slot at every sweep."""
+    await ping(services)
+
+    async def broken(entry_id: Any, started: Any) -> None:
+        raise ValueError("a page the reader cannot take")
+
+    monkeypatch.setattr(services.index, "_compute_health", broken)
+    assert await services.index.schedule_health() == 1
+    await services.jobs.drain()
+    assert await services.index.schedule_health() == 0
+
+
 async def test_fdps_harvested_before_reports_existed_get_one(services: Services) -> None:
     await ping(services)
     entry_id = await _entry_id(services)

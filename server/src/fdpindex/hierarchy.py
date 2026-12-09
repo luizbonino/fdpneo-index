@@ -259,7 +259,9 @@ def describe(
     while queue:
         current, parent, depth = queue.pop(0)
         for child_directory, index in sorted(_directories_of(graph, current).items()):
-            if child_directory in seen or str(index) in own_variants or depth > MAX_DEPTH:
+            # The described index is level 1, so what its directory lists is level 2:
+            # the same limit as members (1 + the indexes they came through).
+            if child_directory in seen or str(index) in own_variants or depth + 1 > MAX_DEPTH:
                 continue
             seen.add(child_directory)
             title = _literal(graph, index, DCTERMS.title)
@@ -381,6 +383,37 @@ def read_feed_page(graph: Graph, url: str, *, own: str | None, genid: str) -> Fe
     return page
 
 
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parts = urlsplit(url)
+    try:
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError:
+        port = None
+    return (parts.scheme, (parts.hostname or "").lower(), port)
+
+
+def same_site(url: str, other: str) -> bool:
+    """Whether two addresses share scheme, host and port: a child's feed is read only
+    where the child itself answers."""
+    return _origin(url) == _origin(other)
+
+
+MIN_FEED_PAGE = 25
+
+
+def _smaller(url: str) -> str | None:
+    """The same page asked with half its ``size``; None at :data:`MIN_FEED_PAGE`."""
+    parts = urlsplit(url)
+    query = parse_qsl(parts.query)
+    size = next((int(v) for k, v in query if k == "size" and v.isdigit()), FEED_PAGE_SIZE)
+    if size <= MIN_FEED_PAGE:
+        return None
+    query = [(k, v) for k, v in query if k != "size"] + [
+        ("size", str(max(MIN_FEED_PAGE, size // 2)))
+    ]
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
 def feed_url(feed: str, *, since: datetime | None, size: int = FEED_PAGE_SIZE) -> str:
     """The feed's first page, with ``size`` and, for a read of what changed, ``since``."""
     parts = urlsplit(feed)
@@ -418,7 +451,7 @@ async def read_feed(
     """Read a child's feed from ``start``, page after page, until it ends or the run's
     time or bytes run out. Pages stay on the feed's own site (ADR-0002)."""
     result = FeedRead()
-    site = (urlsplit(start).hostname or "").lower()
+    site = _origin(start)
     deadline = time.monotonic() + max_seconds
     total = 0
     url: str | None = start
@@ -449,8 +482,12 @@ async def read_feed(
             result.failed = f"{url}: HTTP {response.status}"
             break
         if response.truncated:
-            result.failed = f"{url}: response too large"
-            break
+            smaller = _smaller(url)
+            if smaller is None:
+                result.failed = f"{url}: response too large"
+                break
+            url = smaller  # a page of rich records: ask for fewer at a time
+            continue
         total += len(response.body)
         try:
             graph = await asyncio.to_thread(
@@ -465,9 +502,7 @@ async def read_feed(
         result.dropped += page.dropped
         result.copies.extend(page.copies)
         following = page.next
-        if following is not None and (
-            following in visited or (urlsplit(following).hostname or "").lower() != site
-        ):
+        if following is not None and (following in visited or _origin(following) != site):
             if following not in visited:
                 result.failed = f"{following}: the next page is on another site"
             following = None

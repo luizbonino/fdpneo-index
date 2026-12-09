@@ -17,14 +17,14 @@ that adds this file, each with a regression test; 9 to 11 are deferred.
 | — | Migration 0025's downgrade left index and copied entries behind | Removed in the downgrade, with their events. Test on PostgreSQL with data |
 | — | Unused full-table query in `_store_copies` | Removed |
 
-## Deferred
+## Deferred, then fixed in the hardening pass (2026-12-09)
 
-| # | Finding | Why deferred |
+| # | Finding | Resolution |
 |---|---|---|
-| 9 | Switching *harvest directly* runs the harvest inside the request | Correct but slow; to move to a scheduled harvest |
-| 10 | Records under an index entry carry no `fdp-o:indexedVia`; the tree admits one level more than members; cycle detection is off without `FDPINDEX_PUBLIC_URL` | Edge cases of older children and configuration; a warning at start-up is planned |
-| 11 | The feed's first page may be on another host; a 500-record page can exceed the body cap | Private addresses are refused by the outbound client; to pin the feed to the child's origin and halve the page size on truncation |
+| 9 | Switching *harvest directly* ran the harvest inside the request | The child's harvest is scheduled; the request answers at once |
+| 10 | Records under an index entry carried no `fdp-o:indexedVia`; the tree admitted one level more than members; cycle detection was silently off without `FDPINDEX_PUBLIC_URL` | A child's own records name it in `fdp-o:indexedVia`; the tree counts from the child as members do; a warning is logged at start-up and at a child's harvest. Tests |
+| 11 | The feed's first page could be on another host; a 500-record page could exceed the body cap on every run | The feed is read only on the child's own site (scheme, host and port), its pages too; a page too large is asked again at half the size, down to 25. Tests |
 
-Missing tests the review named and still open: feeds read over several
-runs (`next`, 429), a full read removing copies and a failed full read
-keeping them, deleting a child, the depth limit.
+The tests the review named are written: a feed read over runs with a 429,
+a complete full read removing copies and a failed one keeping them,
+deleting a child, the depth limit of members and of the tree below.

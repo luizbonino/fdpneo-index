@@ -253,3 +253,27 @@ def test_search_offers_what_records_declare(
     declared_value = values["urn:fdpneo-index:conformance:declared"]
     assert declared_value["label"] == "Meets what it declares"
     assert declared_value["count"] == 1  # the "good" dataset meets its FDP's profile
+
+
+async def test_a_profile_with_many_parents_is_read_within_bounds(
+    services: Any, network: FakeNetwork
+) -> None:
+    """A profile naming a hundred parents does not make a hundred fetches."""
+    from fdpindex.conformance.declared import MAX_PROFILES
+
+    serve(network)
+    parents = [f"{FDP}/profile/parent-{n}" for n in range(100)]
+    network.serve(
+        PROFILE,
+        "@prefix prof: <http://www.w3.org/ns/dx/prof/> .\n"
+        f"<{PROFILE}> a prof:Profile ; prof:isProfileOf "
+        + ", ".join(f"<{p}>" for p in parents)
+        + " .",
+    )
+    for parent in parents:
+        network.serve(parent, f"<{parent}> a <http://www.w3.org/ns/dx/prof/Profile> .")
+    resolver = DeclaredResolver(services.session_factory, services.outbound, lambda: discover())
+    before = len(network.requests)
+    await resolver.resolve([PROFILE], [FDP])
+    fetched = [str(r.url) for r in network.requests[before:] if "/profile/" in str(r.url)]
+    assert len(fetched) == MAX_PROFILES

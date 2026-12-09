@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal
@@ -56,6 +57,8 @@ VALIDATION_ROLE = URIRef("http://www.w3.org/ns/dx/prof/role/Validation")
 FRESH = timedelta(days=1)
 MAX_DEPTH = 3  # profiles followed through prof:isProfileOf
 MAX_DOCUMENTS = 10  # SHACL documents per declared profile
+MAX_PROFILES = 10  # profile documents read per declared profile, itself and those it builds on
+MAX_SECONDS = 60.0  # reading one declared profile, all its documents together
 MAX_DECLARED = 5  # declared IRIs per record that are resolved
 MAX_IRI = 2048
 TIMEOUT_SECONDS = 20.0
@@ -203,7 +206,10 @@ class DeclaredResolver:
         profiles: list[tuple[str, int]] = [(iri, 0)]
         seen: set[str] = set()
         documents: list[str] = []
-        while profiles:
+        # A profile may name any number of parents, each a fetch with its own timeout:
+        # bounded in count and in time, the conformance loop is not held by one FDP.
+        deadline = time.monotonic() + MAX_SECONDS
+        while profiles and len(seen) < MAX_PROFILES and time.monotonic() < deadline:
             current, depth = profiles.pop(0)
             if current in seen or _origin(current) not in allowed:
                 continue
@@ -230,7 +236,7 @@ class DeclaredResolver:
                     if isinstance(parent, URIRef):
                         profiles.append((str(parent), depth + 1))
         for document in documents[:MAX_DOCUMENTS]:
-            if _origin(document) not in allowed:
+            if _origin(document) not in allowed or time.monotonic() >= deadline:
                 continue
             try:
                 shapes += await self._get(document)

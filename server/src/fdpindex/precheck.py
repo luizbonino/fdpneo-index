@@ -99,7 +99,9 @@ class CheckService:
         for check in self._checks.values():
             if check.running and check.client_url == client_url and check.admin == admin:
                 return check
-        if sum(1 for c in self._checks.values() if c.running) >= MAX_RUNNING:
+        # Visitors and administrators each have their own slots: three slow anonymous
+        # checks do not keep an administrator waiting.
+        if sum(1 for c in self._checks.values() if c.running and c.admin == admin) >= MAX_RUNNING:
             raise RateLimited("The index is checking other FDPs; try again in a minute")
         if not admin:
             self._count(

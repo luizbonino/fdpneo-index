@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import gzip
+import json
+from datetime import timedelta
 from typing import Any
 
 import pytest
 from rdflib import RDF, Graph, Namespace, URIRef
-from sqlalchemy import select
+from sqlalchemy import select, update
 
+from fdpindex.db import utcnow
 from fdpindex.dcat import (
     DocumentError,
     _gunzip,  # pyright: ignore[reportPrivateUsage]
@@ -806,3 +809,131 @@ async def test_an_address_too_long_to_store_is_left_aside(
     async with services.session_factory() as session:
         urls = list(await session.scalars(select(SourceDocument.url)))
     assert all(len(u) <= 2048 for u in urls)
+
+
+async def test_another_entrys_skolem_iri_is_refused(
+    services: Services, network: FakeNetwork
+) -> None:
+    """A source cannot give a resource under the index's IRI for another entry's node."""
+    from uuid import uuid4
+
+    from fdpindex.dcat import genid_base
+
+    foreign = genid_base(services.index._public_url, uuid4()) + "dataset-1"  # pyright: ignore[reportPrivateUsage]
+    network.serve(
+        f"{P}/catalog.ttl",
+        f"""{PREFIXES}
+        <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/a> , <{foreign}> .
+        <{P}/dataset/a> a dcat:Dataset ; dct:title "A" .
+        <{foreign}> a dcat:Dataset ; dct:title "Not this source's" .
+        """,
+    )
+    entry_id = await _register(services, f"{P}/catalog.ttl")
+    nodes = await _nodes(services, entry_id)
+    assert f"{P}/dataset/a" in nodes and foreign not in nodes
+
+
+def test_a_catalogue_that_describes_several_of_its_datasets_is_the_root() -> None:
+    """Context is a catalogue around one described dataset; four of ten is content."""
+    listed = ", ".join(f"<{P}/dataset/{n}>" for n in range(10))
+    described = "\n".join(f'<{P}/dataset/{n}> a dcat:Dataset ; dct:title "{n}" .' for n in range(4))
+    text = f"{PREFIXES}\n<{P}/catalog> a dcat:Catalog ; dcat:dataset {listed} .\n{described}"
+    url = f"{P}/export.ttl"
+    assert find_roots(_graph(text, url), url) == [URIRef(f"{P}/catalog")]
+    # One described, the rest bare links: a portal's page for that one dataset.
+    one = "\n".join(described.split("\n")[:1])
+    text = f"{PREFIXES}\n<{P}/catalog> a dcat:Catalog ; dcat:dataset {listed} .\n{one}"
+    assert find_roots(_graph(text, url), url) == [URIRef(f"{P}/dataset/0")]
+    # Unless the answer is a page of a listing (a Link: rel="next" header).
+    assert find_roots(_graph(text, url), url, paged=True) == [URIRef(f"{P}/catalog")]
+
+
+# --- what the review said was not tested ----------------------------------------------------
+
+
+def _two_pages() -> tuple[str, str]:
+    page1 = f"""{PREFIXES}
+    <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/a> .
+    <{P}/dataset/a> a dcat:Dataset ; dct:title "A" .
+    """
+    page2 = f"""{PREFIXES}
+    <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/b> .
+    <{P}/dataset/b> a dcat:Dataset ; dct:title "B" .
+    """
+    return page1, page2
+
+
+async def test_a_link_header_names_the_next_page(services: Services, network: FakeNetwork) -> None:
+    page1, page2 = _two_pages()
+    network.serve(f"{P}/api/datasets", page1)
+    network.headers[f"{P}/api/datasets"] = {"Link": f'<{P}/api/datasets?page=2>; rel="next"'}
+    network.serve(f"{P}/api/datasets?page=2", page2)
+    entry_id = await _register(services, f"{P}/api/datasets")
+    nodes = await _nodes(services, entry_id)
+    assert {f"{P}/dataset/a", f"{P}/dataset/b"} <= set(nodes)
+
+
+async def test_a_source_asking_to_wait_is_read_on_later(
+    services: Services, network: FakeNetwork
+) -> None:
+    page1, page2 = _two_pages()
+    network.serve(
+        f"{P}/api/datasets?page=1", page1 + f"<{P}/x> hydra:next <{P}/api/datasets?page=2> ."
+    )
+    network.serve(f"{P}/api/datasets?page=2", "busy", status=429, content_type="text/plain")
+    network.headers[f"{P}/api/datasets?page=2"] = {"Retry-After": "60"}
+    entry_id = await _register(services, f"{P}/api/datasets?page=1")
+    assert f"{P}/dataset/b" not in await _nodes(services, entry_id)
+    async with services.session_factory() as session:
+        walk = await session.get(HarvestWalk, entry_id)
+    assert walk is not None and walk.queue
+    network.serve(f"{P}/api/datasets?page=2", page2)
+    network.headers.pop(f"{P}/api/datasets?page=2")
+    async with services.session_factory() as session, session.begin():
+        await session.execute(
+            update(HarvestWalk).values(continue_at=utcnow() - timedelta(seconds=1))
+        )
+    assert await services.index.schedule_due_walks() == 1
+    await services.jobs.drain()
+    nodes = await _nodes(services, entry_id)
+    assert {f"{P}/dataset/a", f"{P}/dataset/b"} <= set(nodes)
+    assert (await _records(services))[-1].outcome == "complete"
+
+
+async def test_links_to_other_sites_are_not_followed(
+    services: Services, network: FakeNetwork
+) -> None:
+    network.serve(
+        f"{P}/catalog.ttl",
+        f"""{PREFIXES}
+        <{P}/catalog> a dcat:Catalog ;
+            dcat:dataset <{P}/dataset/a> , <https://elsewhere.example.org/dataset/z> .
+        """,
+    )
+    network.serve(f"{P}/dataset/a", f'{PREFIXES} <{P}/dataset/a> a dcat:Dataset ; dct:title "A" .')
+    entry_id = await _register(services, f"{P}/catalog.ttl")
+    assert not [u for u in _requested(network) if "elsewhere.example.org" in u]
+    assert f"{P}/dataset/a" in await _nodes(services, entry_id)
+
+
+# rdflib's JSON-LD parser uses its own deprecated ConjunctiveGraph; warnings are errors here.
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+async def test_a_json_ld_catalogue(services: Services, network: FakeNetwork) -> None:
+    document = {
+        "@context": {
+            "dcat": "http://www.w3.org/ns/dcat#",
+            "dct": "http://purl.org/dc/terms/",
+            "dataset": {"@id": "dcat:dataset", "@type": "@id"},
+        },
+        "@id": f"{P}/catalog",
+        "@type": "dcat:Catalog",
+        "dct:title": "Portal",
+        "dataset": [
+            {"@id": f"{P}/dataset/j1", "@type": "dcat:Dataset", "dct:title": "J1"},
+            {"@id": f"{P}/dataset/j2", "@type": "dcat:Dataset", "dct:title": "J2"},
+        ],
+    }
+    network.serve(f"{P}/catalog.jsonld", json.dumps(document), content_type="application/ld+json")
+    entry_id = await _register(services, f"{P}/catalog.jsonld")
+    nodes = await _nodes(services, entry_id)
+    assert {f"{P}/catalog", f"{P}/dataset/j1", f"{P}/dataset/j2"} <= set(nodes)

@@ -688,3 +688,74 @@ def test_the_hierarchy_downgrade_removes_indexes_and_their_copies() -> None:
         command.upgrade(config, "head")
     assert urls == {"https://mine.example.org", "https://listed.example.org"}
     assert events == 1
+
+
+def test_the_dcat_migrations_keep_fdps_and_drop_sources_on_the_way_down() -> None:
+    """0023 makes existing entries FDPs; going below it removes DCAT sources only."""
+    fdp, source = uuid4(), uuid4()
+
+    async def insert_fdp(database_url: str) -> None:
+        engine = make_engine(database_url)
+        async with engine.begin() as connection:
+            await connection.execute(
+                sqlalchemy.text(
+                    "INSERT INTO index_entry (uuid, client_url, url_key, state, permit, created_at,"
+                    " updated_at, metadata_version, metadata, consecutive_failures,"
+                    " harvest_enabled) VALUES (:uuid, 'https://fdp.example.org', '//fdp.example.org',"
+                    " 'Unknown', 'ACCEPTED', now(), now(), 1, '{}', 0, true)"
+                ),
+                {"uuid": fdp},
+            )
+        await engine.dispose()
+
+    async def insert_source(database_url: str) -> None:
+        engine = make_engine(database_url)
+        async with engine.begin() as connection:
+            await connection.execute(
+                sqlalchemy.text(
+                    "INSERT INTO index_entry (uuid, client_url, url_key, kind, state, permit,"
+                    " created_at, updated_at, metadata_version, metadata, consecutive_failures,"
+                    " harvest_enabled) VALUES (:uuid, 'https://portal.example.org/catalog.ttl',"
+                    " '//portal.example.org/catalog.ttl', 'dcat', 'Unknown', 'ACCEPTED', now(),"
+                    " now(), 1, '{}', 0, true)"
+                ),
+                {"uuid": source},
+            )
+            await connection.execute(
+                sqlalchemy.text(
+                    "INSERT INTO source_document (entry_uuid, url, content_hash, resources, links,"
+                    " next_pages, fetched_at) VALUES (:uuid, 'https://portal.example.org/catalog.ttl',"
+                    " 'x', '[]', '[]', '[]', now())"
+                ),
+                {"uuid": source},
+            )
+        await engine.dispose()
+
+    async def read(database_url: str) -> dict[str, str | None]:
+        engine = make_engine(database_url)
+        async with engine.connect() as connection:
+            has_kind = await connection.scalar(
+                sqlalchemy.text(
+                    "SELECT count(*) FROM information_schema.columns"
+                    " WHERE table_name = 'index_entry' AND column_name = 'kind'"
+                )
+            )
+            column = "kind" if has_kind else "NULL"
+            rows = await connection.execute(
+                sqlalchemy.text(f"SELECT client_url, {column} FROM index_entry")
+            )
+            result = {str(url): (str(kind) if kind else None) for url, kind in rows.all()}
+        await engine.dispose()
+        return result
+
+    with PostgresContainer("postgres:18-alpine", driver="asyncpg") as container:
+        url = container.get_connection_url()
+        config = alembic_config(url)
+        config.attributes["configure_logger"] = False
+        command.upgrade(config, "0022")
+        asyncio.run(insert_fdp(url))
+        command.upgrade(config, "0024")
+        assert asyncio.run(read(url)) == {"https://fdp.example.org": "fdp"}
+        asyncio.run(insert_source(url))
+        command.downgrade(config, "0022")
+        assert asyncio.run(read(url)) == {"https://fdp.example.org": None}

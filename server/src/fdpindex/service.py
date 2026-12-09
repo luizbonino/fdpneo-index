@@ -68,6 +68,7 @@ from fdpindex.hierarchy import (
     index_tree,
     is_index,
     read_feed,
+    same_site,
     via_condition,
 )
 from fdpindex.models import (
@@ -377,6 +378,7 @@ class IndexService:
         self._public_url = public_url
         # The index's own IRI, which a child's chain names when it comes back (a cycle).
         self.own_iri = index_iri(public_url) if public_url else None
+        self._warned_no_iri = False
         self._parents = list(parent_indexes or [])
         self._parent_ping_seconds = parent_ping_seconds
         self._parents_pinged: dict[str, float] = {}
@@ -1041,7 +1043,8 @@ class IndexService:
         ``source_keep``: a DCAT source's own rules (TASKS 12.4); ``[]`` returns to
         the network profile's. They apply from the next harvest. ``harvest_directly``:
         a child index's FDPs are read by the index itself, not copied through the
-        child (TASKS 16.7, option a of the design); it applies at once.
+        child (TASKS 16.7, option a of the design); it applies at once, and the
+        child is read again in the background.
         """
         async with self._session_factory() as session, session.begin():
             entry = await session.get(IndexEntry, entry_id)
@@ -1065,8 +1068,11 @@ class IndexService:
             switched = harvest_directly is not None and await self._switch_directly(
                 session, entry, harvest_directly
             )
-        if switched:
-            await self.harvest_entry(entry_id)
+            # The child is read again in the background: a harvest may take minutes,
+            # longer than a request should.
+            harvest_id = self._new_harvest(session, entry_id, None).uuid if switched else None
+        if harvest_id is not None:
+            self.schedule_harvest(harvest_id)
         if stop_harvest:
             # Directory only: what was harvested leaves search and SPARQL.
             await self.delete_harvested(entry_id)
@@ -1759,6 +1765,11 @@ class IndexService:
         full read without failures removes the copies it no longer saw.
         """
         started = utcnow()
+        if self.own_iri is None and not self._warned_no_iri:
+            # Without its own IRI the index cannot recognise itself in a child's chains:
+            # cycles (A indexes B, B indexes A) are then cut only by the depth limit.
+            log.warning("index_children_without_public_url", hint="set FDPINDEX_PUBLIC_URL")
+            self._warned_no_iri = True
         async with self._session_factory() as session, session.begin():
             for event in await session.scalars(select(Event).where(Event.uuid.in_(harvest_ids))):
                 event.executed_at = started
@@ -1784,6 +1795,9 @@ class IndexService:
                         reason = None
                     elif child.feed is None:
                         reason = "the index publishes no catalogue feed (search is off there)"
+                    elif not same_site(child.feed, client_url):
+                        # The feed is read where the child answers, not where it points.
+                        reason = f"the catalogue feed is on another site: {child.feed[:200]}"
                     else:
                         full = (
                             child.full_needed
@@ -2427,73 +2441,94 @@ class IndexService:
         return len(started)
 
     async def compute_health(self, entry_id: UUID) -> None:
-        """Compute an FDP's health report from its stored pages (``fdpindex.findings``)."""
+        """Compute an FDP's health report from its stored pages (``fdpindex.findings``).
+
+        One that fails is marked computed all the same, until its next walk: picked
+        again at every sweep, it would hold the batch's slots for the others.
+        """
+        started = utcnow()
         try:
-            started = utcnow()
-            async with self._session_factory() as session:
-                entry = await session.get(IndexEntry, entry_id)
-                health = await session.get(MetadataHealth, entry_id)
-                if entry is None or health is None:
-                    return
-                client_url = entry.client_url
-                # Copied through a child index: no walk of its own (TASKS 16.7).
-                kind = "copied" if entry.through_uuid is not None else entry.kind
-                origins = list(entry.harvest_origins or [])
-                walk = dict(health.walk or {})
-            root = page_key(client_url)
-            expected = await self.expectations() if self.expectations is not None else None
-            watched = expected.watched if expected is not None else frozenset[str]()
-            pages: list[Page] = []
-            last = 0
-            while True:
-                async with self._session_factory() as session:
-                    rows = (
-                        await session.execute(
-                            select(HarvestedNode.id, HarvestedNode.node_iri, HarvestedNode.ntriples)
-                            .where(HarvestedNode.entry_uuid == entry_id, HarvestedNode.id > last)
-                            .order_by(HarvestedNode.id)
-                            .limit(HEALTH_BATCH)
-                        )
-                    ).all()
-                if not rows:
-                    break
-                last = rows[-1][0]
-                batch = [(str(iri), str(text)) for _id, iri, text in rows]
-                pages.extend(await asyncio.to_thread(_read_pages, batch, root, watched))
-            summary = WalkSummary(
-                failed=walk.get("failed") or {},
-                unread=int(walk.get("unread") or 0),
-                off_site=int(walk.get("offSite") or 0),
-                at_ceiling=bool(walk.get("atCeiling")),
-                complete=walk.get("complete"),
-            )
-            report = await asyncio.to_thread(
-                lambda: analyse(
-                    client_url,
-                    pages,
-                    summary,
-                    origins=origins,
-                    expectations=expected,
-                    kind=kind,
-                )
-            )
+            await self._compute_health(entry_id, started)
+        except Exception:
+            log.exception("metadata_health_failed", entry=str(entry_id))
             async with self._session_factory() as session, session.begin():
                 health = await session.get(MetadataHealth, entry_id)
-                if health is None:
-                    return
-                health.report = report
-                health.reach = report["reach"]
-                health.status = report["status"]
-                health.computed_at = started
-            log.info(
-                "metadata_health_computed",
-                entry=str(entry_id),
-                pages=report["pages"],
-                reach=report["reach"],
-                status=report["status"],
-            )
+                if health is not None:
+                    health.computed_at = started
         finally:
             self._health_running.discard(entry_id)
+
+    async def _compute_health(self, entry_id: UUID, started: datetime) -> None:
+        async with self._session_factory() as session:
+            entry = await session.get(IndexEntry, entry_id)
+            health = await session.get(MetadataHealth, entry_id)
+            if entry is None or health is None:
+                return
+            client_url = entry.client_url
+            # Copied through a child index: no walk of its own (TASKS 16.7).
+            kind = "copied" if entry.through_uuid is not None else entry.kind
+            origins = list(entry.harvest_origins or [])
+            walk = dict(health.walk or {})
+        root = page_key(client_url)
+        expected = await self.expectations() if self.expectations is not None else None
+        watched = expected.watched if expected is not None else frozenset[str]()
+        pages: list[Page] = []
+        last = 0
+        while True:
+            async with self._session_factory() as session:
+                rows = (
+                    await session.execute(
+                        select(HarvestedNode.id, HarvestedNode.node_iri, HarvestedNode.ntriples)
+                        .where(HarvestedNode.entry_uuid == entry_id, HarvestedNode.id > last)
+                        .order_by(HarvestedNode.id)
+                        .limit(HEALTH_BATCH)
+                    )
+                ).all()
+            if not rows:
+                break
+            last = rows[-1][0]
+            batch = [(str(iri), str(text)) for _id, iri, text in rows]
+            pages.extend(await asyncio.to_thread(_read_pages, batch, root, watched))
+        summary = WalkSummary(
+            failed=walk.get("failed") or {},
+            unread=int(walk.get("unread") or 0),
+            off_site=int(walk.get("offSite") or 0),
+            at_ceiling=bool(walk.get("atCeiling")),
+            complete=walk.get("complete"),
+        )
+        report = await asyncio.to_thread(
+            lambda: analyse(
+                client_url,
+                pages,
+                summary,
+                origins=origins,
+                expectations=expected,
+                kind=kind,
+            )
+        )
+        # The network profile may have changed while the pages were read: the report
+        # is kept, but left due, so the next sweep computes it with the new one.
+        now_expected = await self.expectations() if self.expectations is not None else None
+        current = (expected is None and now_expected is None) or (
+            expected is not None
+            and now_expected is not None
+            and expected.digest() == now_expected.digest()
+        )
+        async with self._session_factory() as session, session.begin():
+            health = await session.get(MetadataHealth, entry_id)
+            if health is None:
+                return
+            health.report = report
+            health.reach = report["reach"]
+            health.status = report["status"]
+            health.computed_at = started if current else None
+        log.info(
+            "metadata_health_computed",
+            entry=str(entry_id),
+            pages=report["pages"],
+            reach=report["reach"],
+            status=report["status"],
+        )
 
     async def sample_health(
         self,

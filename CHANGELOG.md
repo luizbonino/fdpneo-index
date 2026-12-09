@@ -162,6 +162,20 @@ The first release will contain:
   address sorted first (datos.gob.es).
 - **DCAT sources** paged with the Linked Data API's `xhv:next` (the XHTML
   vocabulary's link, as datos.gob.es pages) are read page after page.
+- **Hardening after review** (the deferred findings of
+  [the reviews](docs/reviews/)): a child index's feed is read only on its
+  own site, and an oversized page is asked again at half the size;
+  switching *harvest directly* no longer runs the harvest in the request;
+  a child's own records name it in `fdp-o:indexedVia`; the tree below a
+  child counts levels as members do. Declared profiles are read within 10
+  documents and 60 s; a health report computed while the profile changed
+  stays due, and one that fails waits for the next walk; visitors'
+  pre-checks have their own slots. A DCAT catalogue that describes several
+  of its datasets is the root, a `Link` header makes a listing, and IRIs
+  under another entry's skolem base are refused. With a conformance
+  minimum, the feed's `since` includes records validated again. Migration
+  0023's downgrade removes DCAT sources. The index warns at start without
+  `FDPINDEX_PUBLIC_URL`.
 - **The network's benchmarks** (TASKS 15.10): the FAIR Testing Resources
   benchmarks a network profile names (ERDERA's Onboarding Benchmark, for
   one) run through FAIR Champion on every record they apply to, read from

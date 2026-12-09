@@ -180,3 +180,21 @@ def test_checks_are_rate_limited_and_follow_the_deny_list(api: Api) -> None:  # 
     # Administrators are not counted.
     _check(api, FDP, headers=ADMIN)
     assert api.client.get("/index/checks/nope").status_code == 404
+
+
+async def test_visitors_do_not_take_the_administrators_slots(services: Any) -> None:
+    """Three slow anonymous checks: an administrator can still check one."""
+    from fdpindex.db import utcnow
+    from fdpindex.errors import RateLimited
+    from fdpindex.precheck import MAX_RUNNING, Check, CheckService
+
+    checks = CheckService(services.index, services.settings, services.jobs)
+    for n in range(MAX_RUNNING):
+        check = Check(
+            id=f"v{n}", client_url=f"https://slow{n}.example.org", started_at=utcnow(), admin=False
+        )
+        checks._checks[check.id] = check  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(RateLimited):
+        await checks.start("https://other.example.org", admin=False, remote_addr="192.0.2.1")
+    started = await checks.start("https://other.example.org", admin=True, remote_addr=None)
+    assert started.admin

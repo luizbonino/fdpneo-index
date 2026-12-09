@@ -270,3 +270,35 @@ def test_a_record_states_the_provenance_of_the_copy(api: SearchApi) -> None:
     provenance = api.client.get(f"/index/search/resources/{resource['id']}").json()["provenance"]
     assert provenance["harvest"]["outcome"] == "complete"
     assert provenance["staleSince"] is None
+
+
+def test_a_record_that_comes_to_conform_is_a_change(api: SearchApi) -> None:
+    """With a minimum, ``since`` also gives records validated again from that moment."""
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from fdpindex.db import utcnow
+    from fdpindex.models import SearchResource
+
+    body = {
+        "packs": [{"key": "dcat-ap@3.0.1"}],
+        "declared": False,
+        "surfaces": {"feed": "dcat-ap"},
+    }
+    assert (
+        api.client.put("/index/conformance/settings", json=body, headers=ADMIN).status_code == 200
+    )
+    long_ago = utcnow() - timedelta(days=2)
+
+    async def harvested_long_ago() -> None:
+        async with api.app.state.session_factory() as session, session.begin():
+            await session.execute(update(SearchResource).values(harvested_at=long_ago))
+
+    api.call(harvested_long_ago)
+    since = (utcnow() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    graph = turtle(api, "/index/catalog", since=since)
+    topics = {
+        graph.value(r, FOAF.primaryTopic) for r in graph.objects(URIRef(CATALOG), DCAT.record)
+    }
+    assert URIRef(f"{FDP}/dataset/good") in topics  # validated within the day

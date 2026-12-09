@@ -314,3 +314,21 @@ def test_shapes_pyshacl_refuses_are_an_error_status(validator: ShaclValidator) -
     outcome = validator.validate_shapes(record, "refused-service", shapes)
     assert outcome.status == "error"
     assert outcome.error
+
+
+@pytest.mark.parametrize(
+    "shapes",
+    [
+        "this is not N-Triples",
+        # A shape whose path is a literal: not SHACL pySHACL can run.
+        "<https://ex.example.org/S> <http://www.w3.org/ns/shacl#targetClass> "
+        "<https://ex.example.org/T> .\n"
+        '<https://ex.example.org/S> <http://www.w3.org/ns/shacl#path> "a literal" .\n',
+    ],
+)
+def test_malformed_declared_shapes_are_an_error_status(
+    validator: ShaclValidator, shapes: str
+) -> None:
+    record = graph("<https://ex.example.org/a> a <https://ex.example.org/T> .")
+    outcome = validator.validate_shapes(record, f"malformed-{len(shapes)}", shapes)
+    assert outcome.status == "error"

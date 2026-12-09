@@ -283,12 +283,14 @@ def create_app(
         stats = StatsService(factory, index, search, conformance, benchmarks)
         app.state.stats = stats
         app.state.checks = CheckService(index, settings_service, jobs)
-        if resume_on_startup:
-            await index.resume_unfinished()
         try:  # walks run before harvest records existed (TASKS 15.3), once
+            # Before resuming: a resumed run sets its walk's record, which the
+            # backfill would otherwise replace with one of its own.
             await index.backfill_harvests()
         except Exception:
             log.exception("harvest_backfill_failed")
+        if resume_on_startup:
+            await index.resume_unfinished()
         scheduler = HealthScheduler(
             index,
             sweep_seconds=config.health_sweep_seconds,
@@ -300,6 +302,10 @@ def create_app(
             scheduler.start()
             stats_scheduler.start()
         log.info("fdpindex_started", version=__version__)
+        if not config.public_url:
+            # Provenance then names harvests by URN in SPARQL but by the request's host in
+            # the feed, and the index has no IRI of its own to cut cycles with.
+            log.warning("public_url_not_set", hint="set FDPINDEX_PUBLIC_URL to the public base URL")
         try:
             yield
         finally:

@@ -192,22 +192,23 @@ def _top(graph: Graph, typed: Mapping[Node, set[URIRef]]) -> list[URIRef]:
     return sorted(top, key=lambda r: (_rank(typed[r]), str(r)))
 
 
-def find_roots(graph: Graph, url: str) -> list[URIRef]:
+def find_roots(graph: Graph, url: str, *, paged: bool = False) -> list[URIRef]:
     """The registered resource (§5.1): the one whose IRI is the URL, else the top ones.
 
-    A top catalogue that lists more resources than the document describes is
-    context, not content: a portal's page for one dataset that names the
-    dataset's catalogue, with the catalogue's other datasets as bare links.
-    Then the roots are what the document does describe below it, so a loose
-    record stays loose. A document with a next page is a listing: its
-    catalogue is the root, whatever one page describes.
+    A top catalogue that describes only one of what it lists, with at least two
+    others as bare links, is context, not content: a portal's page for one dataset
+    that names the dataset's catalogue and the catalogue's other datasets.
+    Then the root is the one it describes, so a loose record stays loose. A
+    catalogue that describes several of what it lists is content, even when it
+    links more. A document with a next page (in it, or ``paged``: a ``Link``
+    header) is a listing: its catalogue is the root, whatever one page describes.
     """
     typed = typed_resources(graph)
     for candidate in _variants(url):
         if URIRef(candidate) in typed:
             return [URIRef(candidate)]
     top = _top(graph, typed)
-    if any(True for p in NEXT_PAGE for _ in graph.subjects(p, None)):
+    if paged or any(True for p in NEXT_PAGE for _ in graph.subjects(p, None)):
         return top
     roots: list[URIRef] = []
     for resource in top:
@@ -221,7 +222,7 @@ def find_roots(graph: Graph, url: str) -> list[URIRef]:
             if isinstance(o, URIRef)
         ]
         described = [o for o in listed if _described(graph, o)]
-        if described and len(described) * 2 < len(listed):
+        if len(described) == 1 and len(listed) > 2:
             roots.extend(o for o in described if o not in roots)
         else:
             roots.append(resource)
@@ -297,7 +298,9 @@ def _address(text: str) -> bool:
     return urlsplit(text).scheme in ("http", "https") or text.startswith(("?", "/"))
 
 
-def read_document(graph: Graph, url: str, *, registered: bool, page: bool) -> Document:
+def read_document(
+    graph: Graph, url: str, *, registered: bool, page: bool, paged: bool = False
+) -> Document:
     """The resources a document gives, by subject; the links and pages it leaves."""
     typed = typed_resources(graph)
     variants = [URIRef(v) for v in _variants(url)]
@@ -310,7 +313,7 @@ def read_document(graph: Graph, url: str, *, registered: bool, page: bool) -> Do
     if own is not None and not page:
         starts = [own]
     elif registered:
-        starts = find_roots(graph, url)
+        starts = find_roots(graph, url, paged=paged)
     else:
         starts = _top(graph, typed)
     found: dict[URIRef, set[URIRef]] = {}
@@ -608,9 +611,10 @@ def _parse(
     page: bool,
     selection: Selection | None,
     incoming: frozenset[str],
+    paged: bool = False,
 ) -> tuple[Document, Selected]:
     graph = skolemize(repair_iris(parse_rdf(text, media, url)), genid)
-    document = read_document(graph, url, registered=registered, page=page)
+    document = read_document(graph, url, registered=registered, page=page, paged=paged)
     return document, select(document, selection, registered=registered, incoming=incoming)
 
 
@@ -671,6 +675,7 @@ async def read_dcat(
     known = known or {}
     documents = documents or {}
     result = HarvestResult()
+    genid_root = _genid_root(genid)
     start = urldefrag(client_url)[0]
     # Sites by host: a portal's IRIs are often http while its API is https.
     allowed = {_site(start), *(_site(o) for o in origins)}
@@ -859,12 +864,18 @@ async def read_dcat(
                 page=page,
                 selection=selection,
                 incoming=flags - {"page"},
+                paged=bool(_link_next(response)),
             )
         except RdfParseError as err:
             failed(url, f"cannot parse: {err}", stored)
             continue
         total_bytes += len(text)
         for iri in selected.kept:
+            if iri.startswith(genid_root) and not iri.startswith(genid):
+                # The index's own IRI for another entry's blank node: not this source's
+                # to give, and it would be stored as a copy of that entry's resource.
+                log.warning("dcat_foreign_genid", client_url=client_url, iri=iri[:200])
+                continue
             keep(iri, document.resources[iri], iri in document.own)
         result.left_out += selected.left_out
         pages = list(dict.fromkeys([*document.next, *_link_next(response)]))
@@ -913,8 +924,19 @@ async def read_dcat(
     return result
 
 
+_GENID_PATH = "/.well-known/genid/"
+_GENID_URN = "urn:fdpindex:genid:"
+
+
+def _genid_root(genid: str) -> str:
+    """Where every entry's skolem IRIs live, from one entry's base (:func:`genid_base`)."""
+    if _GENID_PATH in genid:
+        return genid[: genid.index(_GENID_PATH) + len(_GENID_PATH)]
+    return _GENID_URN if genid.startswith(_GENID_URN) else genid
+
+
 def genid_base(public_url: str | None, entry_id: object) -> str:
     """Where a source's skolem IRIs live (design note §5.3)."""
     if public_url:
-        return f"{public_url.rstrip('/')}/.well-known/genid/{entry_id}/"
-    return f"urn:fdpindex:genid:{entry_id}:"
+        return f"{public_url.rstrip('/')}{_GENID_PATH}{entry_id}/"
+    return f"{_GENID_URN}{entry_id}:"

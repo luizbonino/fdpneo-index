@@ -50,5 +50,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Before 0023 every entry is an FDP: a DCAT source would be checked and walked as
+    # one. They go, with their events (what else hangs off an entry cascades).
+    op.execute(
+        "DELETE FROM index_event WHERE related_to IN"
+        " (SELECT uuid FROM index_entry WHERE kind = 'dcat')"
+    )
+    op.execute("DELETE FROM index_entry WHERE kind = 'dcat'")
     op.drop_table("source_document")
     op.drop_column("index_entry", "kind")

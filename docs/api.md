@@ -131,6 +131,13 @@ harvest, add `since` (ISO 8601; UTC when no time zone is given):
 GET /index/catalog?since=2026-12-01T00:00:00Z
 ```
 
+`since` gives the records harvested again from that moment, and, when the
+feed has a conformance minimum, those validated again. A record can also
+become visible without either: its FDP accepted or no longer expired, or
+DCAT sources shown with the FDPs again. Read the whole feed from time to
+time to see those, and what was removed; an FDPneo Index reading another
+one does so every seventh read.
+
 and over OAI-PMH, for harvesters that speak it:
 
 ```http

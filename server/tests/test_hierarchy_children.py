@@ -13,17 +13,28 @@ from collections.abc import Iterator
 from contextlib import ExitStack
 from datetime import timedelta
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from rdflib import RDF, Graph, Namespace, URIRef
+from sqlalchemy import update
 
 from fdpindex.auth import token_digest
 from fdpindex.config import Settings
-from fdpindex.hierarchy import describe, feed_url, read_feed_page
+from fdpindex.db import utcnow
+from fdpindex.hierarchy import (
+    MAX_DEPTH,
+    _smaller,  # pyright: ignore[reportPrivateUsage]
+    describe,
+    feed_url,
+    read_feed_page,
+    same_site,
+)
 from fdpindex.main import create_app
+from fdpindex.models import ChildIndex, HarvestWalk
 from fdpindex.service import FULL_READ_EVERY, MISSES_BEFORE_RELEASE
 from tests.conftest import FDP, FakeNetwork, public_resolver
 from tests.test_api import ADMIN, TOKEN
@@ -35,6 +46,7 @@ DCAT = Namespace("http://www.w3.org/ns/dcat#")
 FOAF = Namespace("http://xmlns.com/foaf/0.1/")
 FDPO = Namespace("https://w3id.org/fdp/fdp-o#")
 PROV = Namespace("http://www.w3.org/ns/prov#")
+HYDRA = Namespace("http://www.w3.org/ns/hydra/core#")
 
 CHILD = "https://child.example.org"
 PARENT = "https://parent.example.org"
@@ -742,3 +754,176 @@ def test_what_a_child_says_is_checked() -> None:
         genid="urn:x:",
     )
     assert read.records == 2 and read.dropped == 2 and read.copies == []
+
+
+# --- the deferred findings of the 16.3-16.8 review ------------------------------------------
+
+
+def test_a_childs_own_records_name_the_child(make: Any, child: Node, network: FakeNetwork) -> None:
+    """A copy whose source the child does not name is the child's own: the parent's feed
+    says it came through the child, so an index above can cut a cycle."""
+    feed = Graph().parse(data=network.pages[feed_url(f"{CHILD}/index/catalog", since=None)][2])
+    feed.remove((None, PROV.hadPrimarySource, None))
+    network.serve(feed_url(f"{CHILD}/index/catalog", since=None), feed.serialize(format="turtle"))
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    assert parent.entry(added["uuid"])["harvest"]["nodes"] >= 5  # stored under the child
+    published = Graph().parse(
+        data=parent.client.get("/index/catalog", headers={"Accept": "text/turtle"}).text,
+        format="turtle",
+    )
+    records = list(published.subjects(RDF.type, DCAT.CatalogRecord))
+    assert records
+    for item in records:
+        assert published.value(item, FDPO.indexedVia) == URIRef(f"{CHILD}/")
+
+
+def test_the_tree_below_stops_at_the_depth_limit() -> None:
+    """Indexes below a child count from it, as members do: level 2 is what it lists."""
+    lines = [
+        "@prefix dcat: <http://www.w3.org/ns/dcat#> .",
+        "@prefix fdp-o: <https://w3id.org/fdp/fdp-o#> .",
+        f"<{CHILD}/> a fdp-o:FAIRDataPointIndex ; dcat:servesDataset <{CHILD}/#directory> .",
+    ]
+    above = f"{CHILD}/#directory"
+    for level in range(2, MAX_DEPTH + 3):
+        index = f"https://level{level}.example.org/"
+        lines.append(f"<{above}> dcat:catalog <{index}#directory> .")
+        lines.append(
+            f"<{index}> a fdp-o:FAIRDataPointIndex ; dcat:servesDataset <{index}#directory> ."
+        )
+        above = f"{index}#directory"
+    found = describe(Graph().parse(data="\n".join(lines), format="turtle"), f"{CHILD}/")
+    assert found is not None
+    assert [n.iri for n in found.indexes] == [
+        f"https://level{level}.example.org/" for level in range(2, MAX_DEPTH + 1)
+    ]
+
+
+def test_a_feed_on_another_site_is_not_read(make: Any, child: Node, network: FakeNetwork) -> None:
+    root = network.pages[f"{CHILD}/"][2].replace(
+        f"{CHILD}/index/catalog", "https://elsewhere.example.org/index/catalog"
+    )
+    network.serve(f"{CHILD}/", root)
+    parent: Node = make(PARENT)
+    before = len(network.requests)
+    added = parent.add_index(CHILD)
+    assert not [r for r in network.requests[before:] if "elsewhere.example.org" in str(r.url)]
+    assert parent.entry(added["uuid"])["harvest"]["nodes"] == 0
+    [fdp] = parent.entries(kind="fdp")  # still listed, from the child's directory
+    assert parent.entry(fdp["uuid"])["harvest"]["nodes"] == 0
+
+
+def test_feed_pages_shrink_and_stay_on_the_childs_site() -> None:
+    assert same_site(f"{CHILD}/index/catalog", f"{CHILD}/")
+    assert not same_site(f"{CHILD}/index/catalog", "http://child.example.org/")
+    assert not same_site(f"{CHILD}/index/catalog", "https://child.example.org:8443/")
+    page = feed_url(f"{CHILD}/index/catalog", since=None)
+    sizes = []
+    while page is not None:
+        sizes.append(int(dict(parse_qsl(urlsplit(page).query))["size"]))
+        page = _smaller(page)
+    assert sizes == [500, 250, 125, 62, 31, 25]
+
+
+# --- what the reviews said was not tested ---------------------------------------------------
+
+
+def _force_full(parent: Node, child_id: str) -> None:
+    index = parent.app.state.index
+
+    async def full() -> None:
+        async with index._session_factory() as session, session.begin():  # pyright: ignore[reportPrivateUsage]
+            reading = await session.get(ChildIndex, UUID(child_id))
+            assert reading is not None
+            reading.full_needed = True
+
+    parent.call(full)
+
+
+def _continue_walks(parent: Node) -> int:
+    index = parent.app.state.index
+
+    async def due() -> None:
+        async with index._session_factory() as session, session.begin():  # pyright: ignore[reportPrivateUsage]
+            await session.execute(
+                update(HarvestWalk).values(continue_at=utcnow() - timedelta(seconds=1))
+            )
+
+    parent.call(due)
+    count = parent.call(index.schedule_due_walks)
+    parent.settle()
+    return count
+
+
+def test_a_feed_read_over_runs_waits_when_asked(
+    make: Any, child: Node, network: FakeNetwork
+) -> None:
+    """A second page answering 429 ends the run; the walk goes on from that page later."""
+    first = feed_url(f"{CHILD}/index/catalog", since=None)
+    second = f"{CHILD}/index/catalog?size=500&after=999999"
+    network.serve(first, network.pages[first][2] + f"\n<{first}> <{HYDRA}next> <{second}> .\n")
+    network.serve(second, "busy", status=429, content_type="text/plain")
+    network.headers[second] = {"Retry-After": "120"}
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    [fdp] = parent.entries(kind="fdp")
+    assert parent.entry(fdp["uuid"])["harvest"]["nodes"] >= 5  # page one is stored
+    reading = parent.call(lambda: parent.app.state.index.child_index(UUID(added["uuid"])))
+    assert reading.read_since is None  # not complete yet
+    network.serve(second, f"<{CHILD}/index/catalog> a <http://www.w3.org/ns/dcat#Catalog> .")
+    network.headers.pop(second)
+    assert _continue_walks(parent) == 1
+    reading = parent.call(lambda: parent.app.state.index.child_index(UUID(added["uuid"])))
+    assert reading.read_since is not None and reading.last_full_at is not None
+
+
+def test_only_a_complete_full_read_removes_copies(
+    make: Any, child: Node, network: FakeNetwork
+) -> None:
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    [fdp] = parent.entries(kind="fdp")
+    nodes = parent.entry(fdp["uuid"])["harvest"]["nodes"]
+    # The child stops republishing one dataset.
+    first = feed_url(f"{CHILD}/index/catalog", since=None)
+    feed = Graph().parse(data=network.pages[first][2], format="turtle")
+    [record] = [
+        r
+        for r in feed.subjects(RDF.type, DCAT.CatalogRecord)
+        if str(feed.value(r, FOAF.primaryTopic)).endswith("/dataset/bad")
+    ]
+    feed.remove((record, None, None))
+    feed.remove((None, None, record))
+    # A full read that fails removes nothing.
+    network.serve(first, "down", status=500, content_type="text/plain")
+    _force_full(parent, added["uuid"])
+    parent.harvest(added["uuid"])
+    assert parent.entry(fdp["uuid"])["harvest"]["nodes"] == nodes
+    # One that completes removes what it no longer saw.
+    network.serve(first, feed.serialize(format="turtle"))
+    _force_full(parent, added["uuid"])
+    parent.harvest(added["uuid"])
+    assert parent.entry(fdp["uuid"])["harvest"]["nodes"] == nodes - 1
+
+
+def test_deleting_a_child_removes_what_only_it_listed(make: Any, child: Node) -> None:
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    assert len(parent.entries(kind="fdp")) == 1
+    index = parent.app.state.index
+    parent.call(lambda: index.delete_entry(UUID(added["uuid"])))
+    parent.settle()
+    assert parent.entries(permit="all") == []
+    assert parent.search(q="")["totalResults"] == 0
+
+
+def test_members_deeper_than_the_limit_are_left_out() -> None:
+    via = " , ".join(f"<https://level{n}.example.org/>" for n in range(MAX_DEPTH))
+    data = DESCRIPTION.replace(
+        "fdp-o:indexedVia <https://grand.example.org/> .", f"fdp-o:indexedVia {via} ."
+    )
+    found = describe(Graph().parse(data=data, format="turtle"), f"{CHILD}/", own=f"{PARENT}/")
+    assert found is not None
+    assert OTHER_FDP not in {m.iri for m in found.members}
+    assert found.dropped == 2  # the cycle, and this one

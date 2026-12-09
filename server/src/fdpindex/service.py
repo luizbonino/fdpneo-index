@@ -1536,7 +1536,9 @@ class IndexService:
                 first = result.queue[0]
                 walk.failed = {
                     **walk.failed,
-                    first: "the FDP kept asking the index to wait (HTTP 429 or 503)",
+                    first: "Timeout: the page kept timing out"
+                    if result.timed_out
+                    else "the FDP kept asking the index to wait (HTTP 429 or 503)",
                 }
                 walk.unreached = True
             finished = not result.queue or at_ceiling or stalled
@@ -1665,6 +1667,7 @@ class IndexService:
                         "continuesAt": _instant(continues_at),
                         "atCeiling": at_ceiling,
                         "retryAfter": result.retry_after,
+                        "timedOut": result.timed_out,
                         "stalled": stalled,
                     },
                 },

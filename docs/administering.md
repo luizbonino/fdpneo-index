@@ -357,6 +357,11 @@ The public FAIR Champion (`https://w3id.org/FAIR-Champion`) is a shared
 service run by OSTrails. Tell them before scheduling runs on it, or give
 **Another runner instance**: the address of a FAIR Champion of your own.
 
+A benchmark's description is read again daily; when it cannot be read, the
+last one read is kept (its page says so), and so are its results. Results go
+only when the profile no longer names the benchmark, or their record left the
+FDP.
+
 A call that fails (the runner does not answer, an HTTP error) is tried again
 after an hour, six hours and a day, and never counts as the record's result;
 three failures in a row pause the calls for half an hour. Results follow the

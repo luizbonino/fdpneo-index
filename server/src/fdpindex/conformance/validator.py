@@ -154,6 +154,11 @@ def _named_shape(shapes: Graph, shape: Node | None) -> str | None:
     return None
 
 
+def _failure(report: object) -> str | None:
+    message = getattr(report, "message", None) or str(report) or type(report).__name__
+    return _clip(f"SHACL validation failed: {message}", MAX_MESSAGE)
+
+
 def _clip(text: str | None, limit: int) -> str | None:
     if text is None:
         return None
@@ -227,7 +232,9 @@ class ShaclValidator:
             )
         except Exception as err:
             return Outcome(status="error", variant=variant, error=_clip(str(err), MAX_MESSAGE))
-        assert isinstance(report, Graph)
+        if not isinstance(report, Graph):
+            # pySHACL returns, not raises, a failure it met while validating.
+            return Outcome(status="error", variant=variant, error=_failure(report))
         return self._outcome(
             report, shapes, own=self.judged(record, pack), variant=variant, root=root
         )
@@ -263,7 +270,10 @@ class ShaclValidator:
             )
         except Exception as err:
             return Outcome(status="error", error=_clip(str(err), MAX_MESSAGE))
-        assert isinstance(report, Graph)
+        if not isinstance(report, Graph):
+            # A declared profile is the FDP's own: its shapes may use what pySHACL refuses
+            # (``SERVICE`` in SPARQL constraints), and it returns that failure as the report.
+            return Outcome(status="error", error=_failure(report))
         return self._outcome(report, graph, own=set(record.subjects()), variant=None, root=root)
 
     def judged(self, record: Graph, pack: Pack) -> set[Node]:

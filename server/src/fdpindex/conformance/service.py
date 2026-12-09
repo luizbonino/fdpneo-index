@@ -287,7 +287,7 @@ class ConformanceService:
                 self._reconcile = False
                 await self._reconcile_all()
             while self._entries:
-                await self.validate_entry(self._entries.pop())
+                await self._validate_isolated(self._entries.pop())
 
     async def _reconcile_all(self) -> None:
         force = self._force_all
@@ -304,7 +304,15 @@ class ConformanceService:
         for stale in validated - accepted:
             await self._clear(stale)
         for entry_id in sorted(accepted):
+            await self._validate_isolated(entry_id, force=force)
+
+    async def _validate_isolated(self, entry_id: UUID, *, force: bool = False) -> None:
+        """One entry, whatever it holds: what an FDP publishes must not stop the others
+        from being validated (the loop would retry the whole pass, and stop at it again)."""
+        try:
             await self.validate_entry(entry_id, force=force)
+        except Exception:
+            log.exception("conformance_entry_failed", entry=str(entry_id))
 
     # --- one entry ----------------------------------------------------------------
 

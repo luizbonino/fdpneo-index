@@ -419,3 +419,22 @@ def test_directory_minimum(search_api: SearchApi) -> None:
     body["surfaces"] = {"directory": "dcat-ap"}
     search_api.client.put("/index/conformance/settings", json=body, headers=ADMIN)
     assert listed() == 1  # the FDP's own description conforms to DCAT-AP
+
+
+def test_one_entry_that_fails_does_not_stop_the_others(api: Api, monkeypatch: Any) -> None:
+    """What one FDP publishes must not stop the others from being validated."""
+    from uuid import UUID
+
+    service = api.app.state.conformance
+    seen: list[UUID] = []
+    broken, other = UUID(int=1), UUID(int=2)
+
+    async def validate_entry(entry_id: UUID, *, force: bool = False) -> None:
+        seen.append(entry_id)
+        if entry_id == broken:
+            raise AssertionError("what pySHACL returned")
+
+    monkeypatch.setattr(service, "validate_entry", validate_entry)
+    service._entries.update({broken, other})  # pyright: ignore[reportPrivateUsage]
+    api.call(service.sync_once)
+    assert sorted(seen) == [broken, other]

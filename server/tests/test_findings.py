@@ -284,3 +284,26 @@ def test_health_through_the_api(api: Api) -> None:  # noqa: F811  # imported abo
     assert api.client.get("/index/health").status_code == 401
     assert api.client.get("/index/stats").json()["health"] is None
     assert api.client.get(url, headers=ADMIN).json()["reach"] == "dataset"
+
+
+def test_pages_the_index_did_not_read_are_not_the_fdps_fault() -> None:
+    """A walk stopped at its ceiling (or kept waiting) leaves links unread: no finding."""
+    pages = well_formed()
+    pages[DIST] = nt(a(DIST, "Distribution"), (DIST, DCAT + "accessService", SVC))
+    del pages[SVC]
+    for walk in (
+        WalkSummary(at_ceiling=True, unread=1, complete=False),
+        WalkSummary(unread=1, complete=False),
+        WalkSummary(failed={f"{FDP}/f/{i}": "HTTP 500" for i in range(1000)}, complete=False),
+    ):
+        assert "linked-only-in-dcat" not in codes(report(pages, walk))
+    assert codes(report(pages)) == {"linked-only-in-dcat": 1}  # a whole walk still reports it
+
+
+def test_an_empty_catalogue_that_names_its_fdp_is_still_empty() -> None:
+    """The reference FDP puts ``dct:isPartOf`` on every catalogue: a link up, not a child."""
+    pages = well_formed()
+    other = f"{FDP}/catalog/empty"
+    pages[FDP] += nt((FDP, "https://w3id.org/fdp/fdp-o#metadataCatalog", other))
+    pages[other] = nt(a(other, "Catalog"), (other, "http://purl.org/dc/terms/isPartOf", FDP))
+    assert codes(report(pages)) == {"catalog-without-datasets": 1}

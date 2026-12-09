@@ -17,7 +17,14 @@ from fdpindex.dcat import (
     root_metadata,
     skolemize,
 )
-from fdpindex.models import EntryPermit, EntryState, HarvestedNode, HarvestRecord, SourceDocument
+from fdpindex.models import (
+    EntryPermit,
+    EntryState,
+    HarvestedNode,
+    HarvestRecord,
+    HarvestWalk,
+    SourceDocument,
+)
 from tests.conftest import FakeNetwork, Services
 from tests.test_api import (
     ADMIN,
@@ -180,6 +187,13 @@ def test_gzip_is_unpacked_within_its_limit() -> None:
         _gunzip(data, 999)
     with pytest.raises(DocumentError):
         _gunzip(b"\x1f\x8bnot gzip", 1000)
+    # Several members (pigz, cat a.gz b.gz): all of them, and the limit over all.
+    two = gzip.compress(b"a" * 600) + gzip.compress(b"b" * 400)
+    assert _gunzip(two, 1000) == b"a" * 600 + b"b" * 400
+    with pytest.raises(DocumentError):
+        _gunzip(two, 999)
+    with pytest.raises(DocumentError):
+        _gunzip(data[:-12], 1000)  # cut short
 
 
 # --- registering and reading a source ------------------------------------------------------
@@ -596,3 +610,192 @@ async def test_a_dcat_source_has_a_health_report_without_the_fdp_findings(
     [note] = report["notes"]
     assert (note["code"], note["examples"]) == ("dataset-without-distributions", [f"{P}/dataset/c"])
     assert report["status"] == "fine"
+
+
+# --- what the review of phase 12 found ----------------------------------------------------
+
+
+def _pages(first_links: str, second_links: str) -> tuple[str, str]:
+    page1 = f"""{PREFIXES}
+    <{P}/catalog> a dcat:Catalog ; dct:title "Portal" ; dcat:dataset {first_links} .
+    <{P}/dataset/a> a dcat:Dataset ; dct:title "A" .
+    <{P}/api/datasets?page=1> hydra:next <{P}/api/datasets?page=2> .
+    """
+    page2 = f"""{PREFIXES}
+    <{P}/catalog> a dcat:Catalog ; dct:title "Portal" ; dcat:dataset {second_links} .
+    <{P}/dataset/b> a dcat:Dataset ; dct:title "B" .
+    <{P}/dataset/c> a dcat:Dataset ; dct:title "C" .
+    """
+    return page1, page2
+
+
+@pytest.mark.parametrize("unchanged", ["page=1", "page=2"])
+async def test_unchanged_and_changed_pages_both_keep_their_links(
+    services: Services, network: FakeNetwork, unchanged: str
+) -> None:
+    """A catalogue restated on an unchanged page and on a changed one keeps both's links."""
+    page1, page2 = _pages(f"<{P}/dataset/a>", f"<{P}/dataset/b>")
+    network.serve(f"{P}/api/datasets?page=1", page1)
+    network.serve(f"{P}/api/datasets?page=2", page2)
+    network.etags[f"{P}/api/datasets?{unchanged}"] = '"v1"'
+    entry_id = await _register(services, f"{P}/api/datasets?page=1")
+    # The other page changes: it adds dataset c.
+    if unchanged == "page=1":
+        network.serve(
+            f"{P}/api/datasets?page=2",
+            page2.replace(
+                f"dcat:dataset <{P}/dataset/b>", f"dcat:dataset <{P}/dataset/b> , <{P}/dataset/c>"
+            ),
+        )
+    else:
+        network.serve(
+            f"{P}/api/datasets?page=1",
+            page1.replace(
+                f"dcat:dataset <{P}/dataset/a>", f"dcat:dataset <{P}/dataset/a> , <{P}/dataset/c>"
+            )
+            + f'<{P}/dataset/c> a dcat:Dataset ; dct:title "C" .\n',
+        )
+    await services.index.harvest_entry(entry_id)
+    await services.jobs.drain()
+    catalog = (await _nodes(services, entry_id))[f"{P}/catalog"].ntriples
+    for name in ("a", "b", "c"):
+        assert f"<{P}/dataset/{name}>" in catalog, name
+
+
+async def test_an_unchanged_own_document_is_not_overridden_by_a_listing(
+    services: Services, network: FakeNetwork
+) -> None:
+    catalog = f"""{PREFIXES}
+    <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/c> , <{P}/series/s> .
+    """
+    series = f"""{PREFIXES}
+    <{P}/series/s> a dcat:DatasetSeries ; dct:title "S" ; dcat:seriesMember <{P}/dataset/c> .
+    <{P}/dataset/c> a dcat:Dataset ; dct:title "C short" .
+    """
+    own = f"""{PREFIXES}
+    <{P}/dataset/c> a dcat:Dataset ; dct:title "C" ; dct:description "All of C" .
+    """
+    network.serve(f"{P}/catalog.ttl", catalog)
+    network.serve(f"{P}/series/s", series)
+    network.serve(f"{P}/dataset/c", own)
+    network.etags[f"{P}/dataset/c"] = '"v1"'
+    entry_id = await _register(services, f"{P}/catalog.ttl")
+    stored = (await _nodes(services, entry_id))[f"{P}/dataset/c"].ntriples
+    assert "All of C" in stored and "C short" not in stored
+    network.serve(f"{P}/series/s", series.replace('"S"', '"S, renamed"'))
+    await services.index.harvest_entry(entry_id)
+    await services.jobs.drain()
+    stored = (await _nodes(services, entry_id))[f"{P}/dataset/c"].ntriples
+    assert "All of C" in stored and "C short" not in stored
+
+
+async def test_an_iri_with_a_space_does_not_stop_the_harvest(
+    services: Services, network: FakeNetwork
+) -> None:
+    """RDF/XML lets an IRI with a space through; the rest is stored, and it encoded."""
+    xml = f"""<?xml version="1.0"?>
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+             xmlns:dcat="http://www.w3.org/ns/dcat#" xmlns:dct="http://purl.org/dc/terms/">
+      <dcat:Catalog rdf:about="{P}/catalog">
+        <dct:title>Portal</dct:title>
+        <dcat:dataset>
+          <dcat:Dataset rdf:about="{P}/dataset/my data set">
+            <dct:title>Spaced</dct:title>
+            <dcat:landingPage rdf:resource="{P}/pages/my page"/>
+          </dcat:Dataset>
+        </dcat:dataset>
+        <dcat:dataset>
+          <dcat:Dataset rdf:about="{P}/dataset/plain"><dct:title>Plain</dct:title></dcat:Dataset>
+        </dcat:dataset>
+      </dcat:Catalog>
+    </rdf:RDF>
+    """
+    network.serve(f"{P}/catalog.rdf", xml, content_type="application/rdf+xml")
+    entry_id = await _register(services, f"{P}/catalog.rdf")
+    nodes = await _nodes(services, entry_id)
+    assert {f"{P}/catalog", f"{P}/dataset/plain", f"{P}/dataset/my%20data%20set"} <= set(nodes)
+    assert f"<{P}/pages/my%20page>" in nodes[f"{P}/dataset/my%20data%20set"].ntriples
+    [record] = await _records(services)
+    assert record.outcome == "complete"
+
+
+async def test_pages_count_against_the_run_budget(services: Services, network: FakeNetwork) -> None:
+    """Pages that each restate the catalogue store no new resource; they still count."""
+    for n in range(1, 31):
+        network.serve(
+            f"{P}/api/datasets?page={n}",
+            f"""{PREFIXES}
+            <{P}/catalog> a dcat:Catalog ; dct:title "Portal" .
+            <{P}/api/datasets?page={n}> hydra:next <{P}/api/datasets?page={n + 1}> .
+            """,
+        )
+    entry_id = await _register(services, f"{P}/api/datasets?page=1")
+    await services.index.update_options(entry_id, budget={"run_pages": 5})
+    before = len(network.requests)
+    await services.index.harvest_entry(entry_id)
+    await services.jobs.drain()
+    pages = [u for u in _requested(network)[before:] if "/api/datasets?page=" in u]
+    assert len(pages) == 5  # a run reads at most five documents
+    async with services.session_factory() as session:
+        walk = await session.get(HarvestWalk, entry_id)
+    assert walk is not None and walk.queue
+
+
+async def test_a_source_that_answers_empty_keeps_what_it_had(
+    services: Services, network: FakeNetwork
+) -> None:
+    """A portal reindexing answers 200 with no resource: nothing is removed for that."""
+    network.serve(f"{P}/catalog.ttl", CATALOG)
+    network.serve(f"{P}/dataset/c", DATASET_C)
+    entry_id = await _register(services, f"{P}/catalog.ttl")
+    assert len(await _nodes(services, entry_id)) == 6
+    network.serve(f"{P}/catalog.ttl", PREFIXES)
+    await services.index.harvest_entry(entry_id)
+    await services.jobs.drain()
+    last = (await _records(services))[-1]
+    assert last.removed == 0 and last.outcome != "complete"
+    nodes = await _nodes(services, entry_id)
+    assert len(nodes) == 6
+    assert nodes[f"{P}/dataset/a"].fetch_error == (
+        "not reached: the source answered without any resource"
+    )
+
+
+@pytest.mark.parametrize(
+    "link", ['"{P}/api/datasets?page=2"', '"?page=2"', "<{P}/api/datasets?page=2>"]
+)
+async def test_a_next_page_given_as_a_string_is_followed(
+    services: Services, network: FakeNetwork, link: str
+) -> None:
+    page1 = f"""{PREFIXES}
+    <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/a> .
+    <{P}/dataset/a> a dcat:Dataset ; dct:title "A" .
+    <{P}/api/datasets?page=1> hydra:nextPage {link.format(P=P)} .
+    """
+    page2 = f"""{PREFIXES}
+    <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/b> .
+    <{P}/dataset/b> a dcat:Dataset ; dct:title "B" .
+    """
+    network.serve(f"{P}/api/datasets?page=1", page1)
+    network.serve(f"{P}/api/datasets?page=2", page2)
+    entry_id = await _register(services, f"{P}/api/datasets?page=1")
+    assert f"{P}/dataset/b" in await _nodes(services, entry_id)
+
+
+async def test_an_address_too_long_to_store_is_left_aside(
+    services: Services, network: FakeNetwork
+) -> None:
+    long = f"{P}/dataset/{'x' * 2100}"
+    network.serve(
+        f"{P}/catalog.ttl",
+        f"""{PREFIXES}
+        <{P}/catalog> a dcat:Catalog ; dcat:dataset <{P}/dataset/a> , <{long}> .
+        <{P}/dataset/a> a dcat:Dataset ; dct:title "A" .
+        """,
+    )
+    entry_id = await _register(services, f"{P}/catalog.ttl")
+    assert long not in _requested(network)
+    assert f"{P}/dataset/a" in await _nodes(services, entry_id)
+    async with services.session_factory() as session:
+        urls = list(await session.scalars(select(SourceDocument.url)))
+    assert all(len(u) <= 2048 for u in urls)

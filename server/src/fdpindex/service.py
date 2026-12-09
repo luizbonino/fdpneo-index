@@ -42,12 +42,20 @@ from fdpindex.dcat import (
     document_text,
     genid_base,
     read_dcat,
+    repair_iris,
     request_rdf,
     root_metadata,
 )
 from fdpindex.durations import format_duration
 from fdpindex.errors import BadRequest, NotFound, PingDenied, RateLimited
-from fdpindex.findings import Page, WalkSummary, analyse, page_key, read_page
+from fdpindex.findings import (
+    MAX_HEALTH_FAILURES,
+    Page,
+    WalkSummary,
+    analyse,
+    page_key,
+    read_page,
+)
 from fdpindex.harvest import HarvestedGraph, HarvestResult, KnownNode, harvest, serialise
 from fdpindex.hierarchy import (
     Copy,
@@ -109,8 +117,6 @@ log = structlog.get_logger(__name__)
 
 # Failed nodes listed in a Harvest event (the count covers all of them).
 MAX_REPORTED_FAILURES = 20
-# Failed pages a walk keeps for the health report.
-MAX_HEALTH_FAILURES = 1000
 # Pages read per database round when a health report is computed.
 HEALTH_BATCH = 2000
 
@@ -120,6 +126,8 @@ API_STATES = ("UNKNOWN", "ACTIVE", "INACTIVE", "UNREACHABLE", "INVALID")
 KIND_NAMES = {"fdp": "an FDP", "dcat": "a DCAT source", "index": "an index"}
 # A child's feed is read whole after this many reads of what changed (hierarchy §4.2).
 FULL_READ_EVERY = 7
+# A walk whose runs read nothing for this long ends (the FDP keeps answering 429).
+STALLED_WALK_ENDS_AFTER = timedelta(days=1)
 # An FDP a child stops listing leaves after this many of its readings in a row.
 MISSES_BEFORE_RELEASE = 3
 
@@ -759,7 +767,7 @@ class IndexService:
                 recorded,
             )
         elif dcat:
-            repository = root_metadata(graph, client_url)
+            repository = root_metadata(repair_iris(graph), client_url)
         else:
             repository = extract_repository_metadata(graph, client_url)
         if repository is None:
@@ -1502,13 +1510,30 @@ class IndexService:
                 record = _new_record(entry_id, walk_started)
                 session.add(record)
                 walk.harvest_id = record.id
-            walk.pages += len(result.nodes) + len(result.failed)
+            # A DCAT source's documents are pages too (paging that restates one catalogue
+            # stores no new resource): the walk's ceiling counts the larger.
+            walk.pages += max(len(result.nodes) + len(result.failed), len(result.documents))
             walk.failed = {**walk.failed, **{k: v[:200] for k, v in result.failed.items()}}
             walk.unreached = walk.unreached or bool(result.unreached_below)
             walk.skipped_off_origin += result.skipped_off_origin
             walk.queue = list(result.queue)
             at_ceiling = bool(result.queue) and walk.pages >= walk_pages
-            finished = not result.queue or at_ceiling
+            # A run that read nothing because the FDP keeps asking the index to wait: a
+            # walk that made no progress for a day ends, partial, removing nothing.
+            stalled = (
+                bool(result.queue)
+                and not result.nodes
+                and not result.failed
+                and now - walk.started_at > STALLED_WALK_ENDS_AFTER
+            )
+            if stalled:
+                first = result.queue[0]
+                walk.failed = {
+                    **walk.failed,
+                    first: "the FDP kept asking the index to wait (HTTP 429 or 503)",
+                }
+                walk.unreached = True
+            finished = not result.queue or at_ceiling or stalled
             continues_at: datetime | None = None
             if not finished:
                 wait = self._harvest_continue_seconds
@@ -1520,7 +1545,18 @@ class IndexService:
             else:
                 missing = set(existing) - read_in_walk - set(walk.failed) - removed
                 # A DCAT source whose selection kept nothing still read its documents.
-                read_any = bool(read_in_walk) or docs_in_walk or bool(result.documents)
+                # Documents that gave nothing at all, with nothing left out by the
+                # selection, are a source answering empty (a portal reindexing, a search
+                # backend down): what it had is kept, as if not reached.
+                left_out = result.left_out + sum(
+                    int(run.get("leftOut") or 0) for run in record.runs or []
+                )
+                answered_empty = (
+                    not read_in_walk and bool(existing) and not left_out and not at_ceiling
+                )
+                read_any = bool(read_in_walk) or (
+                    (docs_in_walk or bool(result.documents)) and not answered_empty
+                )
                 if read_any and not at_ceiling and not walk.unreached:
                     # The walk reached everything below the pages it read: what it
                     # did not find is no longer listed.
@@ -1543,6 +1579,8 @@ class IndexService:
                     reason = (
                         "not reached: the walk stopped at its ceiling"
                         if at_ceiling
+                        else "not reached: the source answered without any resource"
+                        if answered_empty and not walk.failed
                         else "not reached: a page above it could not be fetched"
                     )
                     for iri in missing:
@@ -1621,6 +1659,7 @@ class IndexService:
                         "continuesAt": _instant(continues_at),
                         "atCeiling": at_ceiling,
                         "retryAfter": result.retry_after,
+                        "stalled": stalled,
                     },
                 },
                 session=session,

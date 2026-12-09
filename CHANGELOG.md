@@ -140,6 +140,19 @@ The first release will contain:
   ping for a copied FDP meets the approval policy; an FDP a child stops
   listing leaves after three readings without it; an FDP that names its
   index stays an FDP. Migrations 0025 and 0026.
+- **After review of phases 12 and 15**
+  ([reviews](docs/reviews/2026-12-09-dcat-and-statistics-reviews.md)):
+  conformance checks one entry at a time, so shapes an FDP declares that
+  pySHACL refuses fail that record, not the whole loop; a benchmark's
+  description that cannot be read again keeps its results; a walk that
+  reads nothing for a day ends, partial; health does not report pages
+  the index left unread as *linked only through DCAT*, and an empty
+  catalogue with `dct:isPartOf` is reported. DCAT sources: unchanged and
+  changed pages of one walk both keep what they give; an IRI with a space
+  is percent-encoded instead of failing the harvest; pages count against
+  the page budgets; an empty answer removes nothing; next pages given as
+  strings are followed; every member of a gzip file is read; addresses
+  longer than 2 048 characters are left aside.
 - **The network's benchmarks** (TASKS 15.10): the FAIR Testing Resources
   benchmarks a network profile names (ERDERA's Onboarding Benchmark, for
   one) run through FAIR Champion on every record they apply to, read from

@@ -120,6 +120,10 @@ def test_what_a_record_declares() -> None:
     )
     assert declared(text, f"{FDP}/d") == [PROFILE, f"{DCAT_AP}/"]
     assert declared(text, f"{FDP}/none") == []
+    # One no column holds is left out, not stored (it would fail on PostgreSQL).
+    long = f"https://x.example/{'p' * 2100}"
+    text += f"<{FDP}/d> <http://purl.org/dc/terms/conformsTo> <{long}> .\n"
+    assert declared(text, f"{FDP}/d") == [PROFILE, f"{DCAT_AP}/"]
 
 
 def test_by_default_records_are_checked_against_what_they_declare(api: Api) -> None:

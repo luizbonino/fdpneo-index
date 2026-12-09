@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -19,7 +20,8 @@ from fdpindex.benchmarks import (
     read_definition,
     result_set_text,
 )
-from fdpindex.models import BenchmarkResult, HarvestedNode
+from fdpindex.db import utcnow
+from fdpindex.models import BenchmarkDefinition, BenchmarkResult, HarvestedNode
 from fdpindex.settings import BenchmarkSettings
 from tests.conftest import FDP, FakeNetwork
 from tests.test_api import (
@@ -430,4 +432,42 @@ def test_results_go_with_the_harvested_metadata(api: Api, network: FakeNetwork) 
     )
     assert response.status_code == 200, response.text
     api.drain()
+    assert _rows(api) == []
+
+
+async def _age_definitions(app: Api) -> None:
+    async with app.app.state.session_factory() as session, session.begin():
+        await session.execute(
+            update(BenchmarkDefinition).values(fetched_at=utcnow() - timedelta(days=2))
+        )
+
+
+def test_a_description_that_cannot_be_read_again_keeps_the_results(
+    api: Api,  # noqa: F811
+    network: FakeNetwork,
+) -> None:
+    """One failed fetch of the benchmark's description must not delete what was assessed."""
+    serve_champion(network)
+    uuid = _setup(api)
+    service = api.app.state.benchmarks
+    assert _call(api, service.schedule) == 1
+    api.drain()
+    assert [(r.state, r.record_iri) for r in _rows(api)] == [("done", DATASET)]
+    calls = len(champion_calls(network))
+
+    network.serve(BENCH, "unavailable", status=503)
+    _call(api, _age_definitions, api)
+    assert _call(api, service.plan, _uuid(uuid)) == 0
+    assert [(r.state, r.record_iri) for r in _rows(api)] == [("done", DATASET)]
+    [benchmark] = api.client.get(f"/index/entries/{uuid}/benchmarks").json()["benchmarks"]
+    assert benchmark["runnable"]
+    assert "kept the last description" in benchmark["reason"]
+    assert len(champion_calls(network)) == calls  # nothing to assess again
+
+    # The profile no longer names it: then its results go.
+    response = api.client.put(
+        "/index/network-profile", json={"source": "benchmarks: []\n"}, headers=ADMIN
+    )
+    assert response.status_code == 200, response.text
+    _call(api, service.plan, _uuid(uuid))
     assert _rows(api) == []

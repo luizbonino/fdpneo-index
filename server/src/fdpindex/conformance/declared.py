@@ -57,6 +57,7 @@ FRESH = timedelta(days=1)
 MAX_DEPTH = 3  # profiles followed through prof:isProfileOf
 MAX_DOCUMENTS = 10  # SHACL documents per declared profile
 MAX_DECLARED = 5  # declared IRIs per record that are resolved
+MAX_IRI = 2048
 TIMEOUT_SECONDS = 20.0
 
 Kind = Literal["pack", "shapes", "unresolved"]
@@ -95,7 +96,12 @@ def declared(ntriples: str, root: str) -> list[str]:
     found: list[str] = []
     for line in ntriples.split("\n"):
         match = _LINE.match(line)
-        if match and match.group(1) in roots and match.group(2) not in found:
+        if (
+            match
+            and match.group(1) in roots
+            and match.group(2) not in found
+            and len(match.group(2)) <= MAX_IRI  # declared_profile.iri holds no more
+        ):
             found.append(match.group(2))
     return sorted(found)[:MAX_DECLARED]
 

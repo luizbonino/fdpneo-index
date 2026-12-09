@@ -44,7 +44,12 @@ well:
   document, or at their own URLs on your site: the index fetches a linked
   resource only when nothing it read describes it.
 - Page a large catalogue with Hydra (`hydra:next` on the page) or a
-  `Link: <…>; rel="next"` header.
+  `Link: <…>; rel="next"` header. A next page given as a string (as older
+  CKAN DCAT does) is followed too, when it is an address or one relative to
+  the page (`?page=2`). Every page counts against the index's page limits.
+- A dump may be gzip, also made of several members (`pigz`, `cat a.gz b.gz`).
+- An answer without any DCAT resource (a portal reindexing, say) removes
+  nothing: the index keeps what it had and reads again later.
 - Give datasets IRIs, or at least a `dct:identifier`: a dataset written as
   a blank node gets an identifier of the index's own, which changes when
   its description does unless it has one.
@@ -88,7 +93,8 @@ change without their root changing.
   harvests are quick. A page that cannot be read keeps its previous version.
 - **Asking the index to wait**: answer `429 Too Many Requests`, or `503` with
   `Retry-After`, and the index stops and comes back when `Retry-After` says.
-  It reads one page at a time.
+  It reads one page at a time. A harvest that could read nothing for a day
+  ends there, partial: nothing is removed, and the next harvest starts again.
 - **Nothing is rewritten.** The index shows, searches and republishes your
   metadata as you serve it; titles and labels are shown in the reader's
   language when you provide it.
@@ -114,13 +120,16 @@ specification. They mark your FDP as having findings:
   example with `dcat:accessService`) but is in no LDP container. The index
   follows your FDP's containers, as the FDP specification says, so it does
   not harvest it. List it in its parent's container, as the FDP software
-  does when you create it as a child.
+  does when you create it as a child. It is not reported when the harvest
+  stopped by the index's own rules (its page limit, or waiting): pages left
+  unread then are not your FDP's doing.
 - **Listed only in an LDP container.** The parent lists a record in its LDP
   container but does not link it with the container's member relation (for
   example `dcat:dataset`). Tools that read DCAT alone do not find it. Add
   that link to the parent's metadata.
 - **Catalogue without datasets or services.** Add datasets or data services
-  to it, or remove a catalogue that is no longer used.
+  to it, or remove a catalogue that is no longer used. A link up to your FDP
+  (`dct:isPartOf`) does not count as content.
 
 **Notes** are DCAT's advice, which your FDP never promised. They are shown
 with how to act on them, but do not count against your FDP:

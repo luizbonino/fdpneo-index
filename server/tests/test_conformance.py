@@ -297,3 +297,20 @@ def test_only_authored_messages_are_kept(packs: Packs, validator: ShaclValidator
         "Each dcat:Dataset must have exactly one healthdcatap:hdab"
     )
     assert all(m is None or "Less than 1 values" not in m for m in messages.values())
+
+
+def test_shapes_pyshacl_refuses_are_an_error_status(validator: ShaclValidator) -> None:
+    """A declared profile is the FDP's own: pySHACL returns its refusal as the report."""
+    shapes = graph(
+        """
+        @prefix ex: <https://ex.example.org/> .
+        ex:S a sh:NodeShape ; sh:targetClass ex:T ;
+          sh:sparql [ sh:select
+            "SELECT $this WHERE { SERVICE <https://elsewhere.example.org/sparql> { $this ?p ?o } }"
+          ] .
+        """
+    ).serialize(format="nt")
+    record = graph("<https://ex.example.org/a> a <https://ex.example.org/T> .")
+    outcome = validator.validate_shapes(record, "refused-service", shapes)
+    assert outcome.status == "error"
+    assert outcome.error

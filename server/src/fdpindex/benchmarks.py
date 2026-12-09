@@ -452,11 +452,21 @@ class BenchmarkService:
         return _definition(row)
 
     async def _fetch(self, iri: str) -> BenchmarkDefinition:
+        """Read the benchmark's description. When it cannot be read again, the last one
+        read is kept, and read again after a day: one failed fetch must not make the
+        benchmark unrunnable, nor its results look obsolete."""
         try:
             graph = await self._get(iri)
             definition = read_definition(graph, iri)
         except _ReadError as err:
             definition = Definition(iri, False, reason=f"could not be read: {err}")
+            async with self._session_factory() as session, session.begin():
+                kept = await session.get(BenchmarkDefinition, iri)
+                if kept is not None and kept.status == "resolved":
+                    kept.fetched_at = utcnow()
+                    kept.error = f"kept the last description read; {definition.reason}"[:512]
+                    log.warning("benchmark_kept", iri=iri, reason=definition.reason)
+                    return kept
         row = BenchmarkDefinition(
             iri=iri,
             fetched_at=utcnow(),
@@ -554,8 +564,13 @@ class BenchmarkService:
         await self.kick()
 
     async def plan(self, entry_id: UUID) -> int:
-        """Compare the FDP's records with their results; return how many became due."""
-        definitions = [d for d in await self.definitions() if d.resolved]
+        """Compare the FDP's records with their results; return how many became due.
+
+        Results go when their benchmark left the network profile or their record left
+        the FDP. A benchmark the index cannot run now (its description unreadable)
+        keeps its results as they are."""
+        named = await self._benchmarks()
+        definitions = [d for d in [await self.definition(iri) for iri in named] if d.resolved]
         async with self._session_factory() as session:
             entry = await session.get(IndexEntry, entry_id)
             health = await session.get(MetadataHealth, entry_id)
@@ -623,8 +638,13 @@ class BenchmarkService:
                 ).all()
             }
             for key, row in existing.items():
-                if row.benchmark_iri not in algorithms or row.record_iri not in records:
+                if row.benchmark_iri not in named or (
+                    row.benchmark_iri in algorithms and row.record_iri not in records
+                ):
                     await session.delete(row)
+                    continue
+                if row.benchmark_iri not in algorithms:
+                    wanted.pop(key, None)
                     continue
                 changed = (
                     row.content_hash != hashes.get(row.record_iri)

@@ -50,11 +50,12 @@ import zlib
 from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import quote, urldefrag, urljoin, urlsplit
 
 import structlog
-from rdflib import BNode, Graph, Namespace, URIRef
+from rdflib import BNode, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import DCTERMS, FOAF, RDF
+from rdflib.term import _is_valid_uri  # pyright: ignore[reportPrivateUsage]
 
 from fdpindex.harvest import (
     DocumentState,
@@ -78,6 +79,7 @@ from fdpindex.selection import Selection
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
+    from typing import Any
 
     from rdflib.term import Node
 
@@ -288,6 +290,11 @@ class Document:
     link_sources: list[tuple[str, str]] = field(default_factory=lambda: [])
 
 
+def _address(text: str) -> bool:
+    text = text.strip()
+    return urlsplit(text).scheme in ("http", "https") or text.startswith(("?", "/"))
+
+
 def read_document(graph: Graph, url: str, *, registered: bool, page: bool) -> Document:
     """The resources a document gives, by subject; the links and pages it leaves."""
     typed = typed_resources(graph)
@@ -344,7 +351,14 @@ def read_document(graph: Graph, url: str, *, registered: bool, page: bool) -> Do
         document.resources[str(node)] = _closure(graph, node, found, typed)
     if own is not None and str(own) in document.resources:
         document.own.add(str(own))
-    pages = [str(o) for p in NEXT_PAGE for o in graph.objects(None, p) if isinstance(o, URIRef)]
+    # Some portals (older CKAN DCAT) give the next page as a string: a web address, or
+    # one relative to the page ("?page=2", "/catalog?page=2"), is followed as a link.
+    pages = [
+        urljoin(url, str(o).strip())
+        for p in NEXT_PAGE
+        for o in graph.objects(None, p)
+        if isinstance(o, URIRef) or (isinstance(o, Literal) and _address(str(o)))
+    ]
     document.next = [p for p in dict.fromkeys(pages) if urldefrag(p)[0] != urldefrag(url)[0]]
     return document
 
@@ -392,14 +406,24 @@ def _suffix_type(url: str) -> str | None:
 
 
 def _gunzip(data: bytes, limit: int) -> bytes:
-    inflater = zlib.decompressobj(zlib.MAX_WBITS | 16)
-    try:
-        out = inflater.decompress(data, limit + 1)
-    except zlib.error as err:
-        raise DocumentError(f"cannot decompress: {err}") from err
-    if len(out) > limit or inflater.unconsumed_tail:
-        raise DocumentError("response too large once decompressed")
-    return out
+    """Every member of a gzip file (pigz and ``cat a.gz b.gz`` make several), within
+    ``limit`` once unpacked; a file cut short is an error, not a shorter dump."""
+    out = bytearray()
+    rest = data
+    while rest:
+        inflater = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        try:
+            out += inflater.decompress(rest, limit + 1 - len(out))
+        except zlib.error as err:
+            raise DocumentError(f"cannot decompress: {err}") from err
+        if len(out) > limit or inflater.unconsumed_tail:
+            raise DocumentError("response too large once decompressed")
+        if not inflater.eof:
+            raise DocumentError("cannot decompress: the file is cut short")
+        rest = inflater.unused_data
+        if rest and rest[:2] != b"\x1f\x8b":
+            break  # trailing bytes that are no gzip member, as some servers add
+    return bytes(out)
 
 
 def document_text(response: OutboundResponse, url: str, limit: int) -> tuple[str, str]:
@@ -547,6 +571,31 @@ def _flags(item: str) -> tuple[frozenset[str], str]:
     return frozenset(flags), url
 
 
+_IRI_SAFE = ":/?#[]@!$&'()*+,;=%~"
+
+
+def repair_iris(graph: Graph) -> Graph:
+    """Percent-encode IRIs that cannot be written (a space, say), as portals' RDF/XML
+    and JSON-LD let through; a triple whose IRI still cannot be written is left out.
+    One such IRI would otherwise make the whole harvest fail when it is stored."""
+
+    def fixed(term: Any) -> Any:
+        if isinstance(term, URIRef) and not _is_valid_uri(term):
+            return URIRef(quote(str(term), safe=_IRI_SAFE))
+        return term
+
+    if all(_is_valid_uri(t) for t in graph.all_nodes() if isinstance(t, URIRef)):
+        return graph
+    repaired = Graph()
+    for prefix, namespace in graph.namespaces():
+        repaired.bind(prefix, namespace)
+    for triple in graph:
+        s, p, o = (fixed(t) for t in triple)
+        if all(_is_valid_uri(t) for t in (s, p, o) if isinstance(t, URIRef)):
+            repaired.add((s, p, o))
+    return repaired
+
+
 def _parse(
     text: str,
     media: str,
@@ -558,7 +607,7 @@ def _parse(
     selection: Selection | None,
     incoming: frozenset[str],
 ) -> tuple[Document, Selected]:
-    graph = skolemize(parse_rdf(text, media, url), genid)
+    graph = skolemize(repair_iris(parse_rdf(text, media, url)), genid)
     document = read_document(graph, url, registered=registered, page=page)
     return document, select(document, selection, registered=registered, incoming=incoming)
 
@@ -629,6 +678,7 @@ async def read_dcat(
     produced: dict[str, Graph] = {}
     own: set[str] = set()
     reused: dict[str, KnownNode] = {}
+    reused_own: set[str] = set()
     deadline = time.monotonic() + max_seconds
     total_bytes = 0
 
@@ -639,6 +689,11 @@ async def read_dcat(
             if url in visited or url in produced:
                 continue
             visited.add(url)
+            if len(url) > MAX_IRI:
+                # No column holds it (source_document.url): storing it would fail the
+                # run's transaction, on every run. Left aside, as an off-site link is.
+                log.warning("dcat_address_too_long", url=url[:200])
+                continue
             if _site(url) not in allowed:
                 result.skipped_off_origin += 1
                 continue
@@ -654,18 +709,45 @@ async def read_dcat(
             enqueue(stored.links)
             enqueue(pages_of(stored.next))
 
-    def reuse(url: str, stored: KnownDocument, etag: str | None, last_modified: str | None) -> None:
+    def stored_graph(iri: str) -> Graph:
+        graph = Graph()
+        graph.parse(data=known[iri].ntriples, format="nt")
+        return graph
+
+    def reuse(
+        url: str,
+        stored: KnownDocument,
+        etag: str | None,
+        last_modified: str | None,
+        *,
+        page: bool,
+    ) -> None:
+        # An unchanged document still says what it said: what it gave a resource is in
+        # the stored version, which a changed document read in the same walk adds to
+        # rather than replaces. Its own resource (on its own URL) is as stored, and what
+        # listings say of it gives way, as when it is read.
+        mine = set() if page else set(_variants(url))
         for iri in stored.resources:
             node = known.get(iri)
-            if node is not None and iri not in produced:
+            if node is None:
+                continue
+            is_own = iri in mine
+            if iri not in produced:
                 reused[iri] = node
+                if is_own:
+                    reused_own.add(iri)
+            elif is_own:
+                produced[iri] = stored_graph(iri)
+                own.add(iri)
+            elif iri not in own:
+                _merge(produced[iri], stored_graph(iri))
         enqueue(stored.links)
         enqueue(pages_of(stored.next))
         result.documents.append(
             DocumentState(
                 url,
-                etag or stored.etag,
-                last_modified or stored.last_modified,
+                (etag or stored.etag or "")[:512] or None,
+                (last_modified or stored.last_modified or "")[:64] or None,
                 stored.content_hash,
                 list(stored.resources),
                 list(stored.links),
@@ -675,7 +757,15 @@ async def read_dcat(
         )
 
     def keep(iri: str, graph: Graph, is_own: bool) -> None:
-        reused.pop(iri, None)
+        if iri in reused_own and not is_own:
+            return  # its own document is unchanged: a listing does not override it
+        if reused.pop(iri, None) is not None and not is_own:
+            # Also given by an unchanged document this walk: add to what it said.
+            base = stored_graph(iri)
+            _merge(base, graph)
+            produced[iri] = base
+            return
+        reused_own.discard(iri)
         if iri in produced:
             if is_own:
                 produced[iri] = graph
@@ -694,7 +784,10 @@ async def read_dcat(
             own.add(iri)
 
     while pending:
-        if len(produced) + len(reused) + len(result.failed) >= max_nodes:
+        # Resources and documents both count: pages that restate one catalogue add no
+        # resource, and would otherwise be read without end within a run.
+        resources = len(produced) + len(reused) + len(result.failed)
+        if max(resources, len(result.documents)) >= max_nodes:
             result.limit_reached = True
             break
         remaining = deadline - time.monotonic()
@@ -733,7 +826,7 @@ async def read_dcat(
         etag = (response.headers.get("etag") or [None])[0]
         last_modified = (response.headers.get("last-modified") or [None])[0]
         if response.status == 304 and stored is not None:
-            reuse(url, stored, etag, last_modified)
+            reuse(url, stored, etag, last_modified, page=page)
             continue
         if response.status in (404, 410) and not registered and not page:
             result.gone.add(url)  # a resource on its own URL that no longer exists
@@ -751,7 +844,7 @@ async def read_dcat(
             continue
         content_hash = hashlib.sha256(text.encode()).hexdigest()
         if stored is not None and stored.content_hash == content_hash:
-            reuse(url, stored, etag, last_modified)
+            reuse(url, stored, etag, last_modified, page=page)
             continue
         try:
             document, selected = await asyncio.to_thread(
@@ -790,7 +883,12 @@ async def read_dcat(
     result.queue = list(pending)
 
     def finish() -> list[HarvestedGraph]:
-        nodes = [serialise(graph, iri) for iri, graph in produced.items()]
+        nodes: list[HarvestedGraph] = []
+        for iri, graph in produced.items():
+            try:
+                nodes.append(serialise(graph, iri))
+            except Exception as err:  # rdflib refuses what it cannot write
+                result.failed[iri] = f"cannot store: {err}"[:200]
         nodes.extend(
             HarvestedGraph(iri, node.ntriples, node.content_hash, not_modified=True)
             for iri, node in reused.items()

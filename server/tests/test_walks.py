@@ -11,7 +11,14 @@ from sqlalchemy import select, update
 
 from fdpindex.api.schemas import event_outcome
 from fdpindex.db import utcnow
-from fdpindex.models import Event, EventType, HarvestedNode, HarvestWalk, IndexEntry
+from fdpindex.models import (
+    Event,
+    EventType,
+    HarvestedNode,
+    HarvestWalk,
+    IndexEntry,
+    MetadataHealth,
+)
 from tests.conftest import FDP, FakeNetwork, Services, ping
 from tests.test_api import (
     ADMIN,
@@ -212,3 +219,28 @@ def test_budget_options_through_the_api(api: Api) -> None:  # noqa: F811  # impo
     bad = {"options": {"harvestOrigins": ["ftp://data.example.org"]}}
     assert api.client.put(url, json=bad, headers=ADMIN).status_code == 400
     assert api.client.put(url, json=body).status_code == 401
+
+
+async def test_a_walk_that_waits_for_a_day_ends(services: Services, network: FakeNetwork) -> None:
+    """An FDP that always answers 429 does not keep a walk going for ever."""
+    await ping(services)
+    entry_id = await _entry_id(services)
+    await services.index.harvest_entry(entry_id)  # a first, complete walk stores the pages
+    stored = set(await _nodes(services))
+    network.serve(CATALOG, "busy", status=429, content_type="text/plain")
+    report = await _report(services, await services.index.harvest_entry(entry_id))
+    assert report["outcome"] == "in progress"
+    assert (await _continue(services))["outcome"] == "in progress"  # waiting, not a day yet
+    async with services.session_factory() as session, session.begin():
+        await session.execute(
+            update(HarvestWalk).values(started_at=utcnow() - timedelta(days=1, minutes=1))
+        )
+    last = await _continue(services)
+    assert last["outcome"] == "partial"
+    assert last["walk"]["stalled"] is True
+    async with services.session_factory() as session:
+        health = await session.get(MetadataHealth, entry_id)
+    assert health is not None and CATALOG in health.walk["failed"]
+    assert last["removed"] == 0
+    assert await _walk(services, entry_id) is None
+    assert set(await _nodes(services)) == stored  # nothing removed for what was not read

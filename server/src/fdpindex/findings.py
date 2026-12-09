@@ -98,6 +98,7 @@ DCAT_LINKS = frozenset(
         _R3D + "dataCatalog",
     }
 )
+_UPWARD = frozenset({_DCT + "isPartOf"})
 _ACCESS = frozenset({_DCAT + "accessURL", _DCAT + "downloadURL", _DCAT + "accessService"})
 _KEPT = (
     NAVIGATION
@@ -141,6 +142,8 @@ FAILURE_KINDS = (
     "other",
 )
 EXAMPLES = 5
+# Failed pages a walk's summary keeps; past it, the summary no longer names them all.
+MAX_HEALTH_FAILURES = 1000
 
 _LINE = re.compile(r"^(<[^>]*>|_:\S+)\s+<([^>]*)>\s+(.*?)\s*\.\s*$")
 
@@ -320,6 +323,10 @@ def analyse(
             members.update(_key(m) for m in contained)
     failed_keys = {_key(iri) for iri in walk.failed}
     not_read = {_key(iri) for iri in walk.not_read}
+    # A walk the index stopped (its ceiling, an FDP that kept it waiting) or whose
+    # failures it no longer names all left pages unread: a link to one of them says
+    # nothing about the FDP, so "reached only through DCAT" is not reported then.
+    walk_stopped = walk.at_ceiling or walk.unread > 0 or len(walk.failed) >= MAX_HEALTH_FAILURES
 
     levels: dict[str, int] = dict.fromkeys((*LEVELS, "other"), 0)
     examples: dict[str, list[str]] = defaultdict(list)
@@ -332,7 +339,6 @@ def analyse(
 
     for key, page in read.items():
         levels[page.level or "other"] += 1
-        linked = {_key(target) for _p, target in page.links}
         for relation, contained in page.containers.values():
             for member in contained:
                 member_key = _key(member)
@@ -346,6 +352,7 @@ def analyse(
             target_key = _key(target)
             if (
                 fdp
+                and not walk_stopped
                 and predicate in DCAT_LINKS
                 and target_key not in read
                 and target_key not in members
@@ -356,7 +363,9 @@ def analyse(
                 and _origin(target) in allowed
             ):
                 found("linked-only-in-dcat", target)
-        children = linked | {
+        # What the page leads down to: a link up to its parent (``dct:isPartOf``, which
+        # the reference FDP puts on every catalogue) is not a child.
+        children = {_key(t) for p, t in page.links if p not in _UPWARD} | {
             _key(m) for _r, contained in page.containers.values() for m in contained
         }
         children.discard(key)

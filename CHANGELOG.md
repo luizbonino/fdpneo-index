@@ -153,6 +153,9 @@ The first release will contain:
   the page budgets; an empty answer removes nothing; next pages given as
   strings are followed; every member of a gzip file is read; addresses
   longer than 2 048 characters are left aside.
+- **User-Agent** `fdpneo-index harvester (+https://github.com/luizbonino/fdpneo-index)`:
+  some portals' firewalls (Finland's avoindata.suomi.fi) admit harvesters by
+  that word and refuse other unknown agents.
 - **The network's benchmarks** (TASKS 15.10): the FAIR Testing Resources
   benchmarks a network profile names (ERDERA's Onboarding Benchmark, for
   one) run through FAIR Champion on every record they apply to, read from

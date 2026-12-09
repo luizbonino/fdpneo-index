@@ -71,7 +71,9 @@ class Settings(BaseSettings):
     # downloaded and once gunzipped.
     dcat_dump_max_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
     harvest_continue_seconds: float = Field(default=600, ge=0)
-    user_agent: str = "fdpneo-index (+https://github.com/luizbonino/fdpneo-index)"
+    # "harvester" says what it is: some portals' firewalls admit harvesters by that word
+    # and refuse other unknown agents (avoindata.suomi.fi answers 403 without it).
+    user_agent: str = "fdpneo-index harvester (+https://github.com/luizbonino/fdpneo-index)"
 
     # --- background work -------------------------------------------------------
     worker_concurrency: int = Field(default=4, gt=0)

@@ -46,7 +46,7 @@ Every request the index makes goes through one guarded client (ADR-0002).
 | `FDPINDEX_OUTBOUND_ALLOW_PRIVATE` | `false` | Allow fetching private and loopback addresses (local test stacks only) |
 | `FDPINDEX_OUTBOUND_MAX_BYTES` | `5242880` | The largest response read |
 | `FDPINDEX_OUTBOUND_MAX_REDIRECTS` | `5` | Redirects followed; each hop is checked again |
-| `FDPINDEX_USER_AGENT` | `fdpneo-index (+https://github.com/luizbonino/fdpneo-index)` | The `User-Agent` of every request |
+| `FDPINDEX_USER_AGENT` | `fdpneo-index harvester (+https://github.com/luizbonino/fdpneo-index)` | The `User-Agent` of every request. Keep the word *harvester*: some portals' firewalls admit harvesters by it and refuse other unknown agents |
 | `FDPINDEX_HARVEST_MAX_NODES` | `2000` | Most pages one harvest run reads; a larger FDP continues in the next run |
 | `FDPINDEX_HARVEST_MAX_BYTES` | 50 MiB | Most N-Triples kept per run |
 | `FDPINDEX_HARVEST_MAX_SECONDS` | `900` | Longest run |

@@ -822,6 +822,14 @@ async def read_dcat(
                 max_bytes=dump_max_bytes if registered else None,
             )
         except OutboundError as err:
+            if err.kind == "timeout" and page:
+                # A slow listing page: every page after it is known only from it, so a
+                # failure would cut the walk off there. It is read again at the next
+                # run, as after a 429; one that keeps timing out ends the walk once it
+                # has made no progress for a day (STALLED_WALK_ENDS_AFTER).
+                pending.appendleft(item)
+                result.timed_out = url
+                break
             failed(url, err.message, stored)
             continue
         if response.status == 429 or (

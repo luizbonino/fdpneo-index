@@ -937,3 +937,28 @@ async def test_a_json_ld_catalogue(services: Services, network: FakeNetwork) -> 
     entry_id = await _register(services, f"{P}/catalog.jsonld")
     nodes = await _nodes(services, entry_id)
     assert {f"{P}/catalog", f"{P}/dataset/j1", f"{P}/dataset/j2"} <= set(nodes)
+
+
+async def test_a_listing_page_that_times_out_is_read_again_later(
+    services: Services, network: FakeNetwork
+) -> None:
+    """Every page after a slow one is known only from it: it waits, the walk goes on."""
+    page1, page2 = _two_pages()
+    second = f"{P}/api/datasets?page=2"
+    network.serve(f"{P}/api/datasets?page=1", page1 + f"<{P}/x> hydra:next <{second}> .")
+    network.serve(second, page2)
+    network.slow.add(second)
+    entry_id = await _register(services, f"{P}/api/datasets?page=1")
+    assert f"{P}/dataset/b" not in await _nodes(services, entry_id)
+    async with services.session_factory() as session:
+        walk = await session.get(HarvestWalk, entry_id)
+    assert walk is not None and walk.queue == [f"page {second}"] and not walk.failed
+    network.slow.discard(second)
+    async with services.session_factory() as session, session.begin():
+        await session.execute(
+            update(HarvestWalk).values(continue_at=utcnow() - timedelta(seconds=1))
+        )
+    assert await services.index.schedule_due_walks() == 1
+    await services.jobs.drain()
+    assert {f"{P}/dataset/a", f"{P}/dataset/b"} <= set(await _nodes(services, entry_id))
+    assert (await _records(services))[-1].outcome == "complete"

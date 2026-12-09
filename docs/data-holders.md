@@ -47,6 +47,8 @@ well:
   Data API's `xhv:next`, or a `Link: <…>; rel="next"` header. A next page given as a string (as older
   CKAN DCAT does) is followed too, when it is an address or one relative to
   the page (`?page=2`). Every page counts against the index's page limits.
+  A page that answers too slowly is asked again in the next run, ten
+  minutes later, rather than ending the harvest there.
 - A dump may be gzip, also made of several members (`pigz`, `cat a.gz b.gz`).
 - An answer without any DCAT resource (a portal reindexing, say) removes
   nothing: the index keeps what it had and reads again later.

@@ -121,6 +121,8 @@ class HarvestResult:
     # The FDP asked the index to wait (429, or 503 with Retry-After): seconds, or
     # 0 when it gave no time.
     retry_after: float | None = None
+    # A DCAT listing page that timed out, queued again for the next run.
+    timed_out: str | None = None
     # DCAT sources only (TASKS 12.3): the documents read, which the caller keeps.
     documents: list[DocumentState] = field(default_factory=lambda: [])
     # Resources a DCAT source's selection left out (TASKS 12.4).

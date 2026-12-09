@@ -77,6 +77,8 @@ class FakeNetwork:
     # Bodies served as bytes (a gzipped dump), by URL; ``pages`` holds the rest.
     binary: dict[str, bytes] = field(default_factory=lambda: {})
     failing: set[str] = field(default_factory=lambda: set())
+    # URLs that answer too slowly: the request times out.
+    slow: set[str] = field(default_factory=lambda: set())
     etags: dict[str, str] = field(default_factory=lambda: {})
     # Extra response headers per URL, such as Retry-After.
     headers: dict[str, dict[str, str]] = field(default_factory=lambda: {})
@@ -101,6 +103,8 @@ class FakeNetwork:
         # the socket, and this fake stands in for that transport.
         self.requests.append(request)
         url = str(request.url)
+        if url in self.slow:
+            raise httpx.ReadTimeout("timed out", request=request)
         if url in self.failing:
             raise httpx.ConnectError("connection refused", request=request)
         if request.method == "POST" and "hooks" in url:

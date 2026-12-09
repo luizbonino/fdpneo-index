@@ -8,6 +8,7 @@ catalogue feed) on the fake network, where the parent reads it.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from contextlib import ExitStack
 from datetime import timedelta
@@ -23,7 +24,7 @@ from fdpindex.auth import token_digest
 from fdpindex.config import Settings
 from fdpindex.hierarchy import describe, feed_url, read_feed_page
 from fdpindex.main import create_app
-from fdpindex.service import FULL_READ_EVERY
+from fdpindex.service import FULL_READ_EVERY, MISSES_BEFORE_RELEASE
 from tests.conftest import FDP, FakeNetwork, public_resolver
 from tests.test_api import ADMIN, TOKEN
 from tests.test_conformance_service import serve
@@ -492,3 +493,252 @@ def test_checking_a_copied_fdp_does_not_register_it_here(make: Any, child: Node)
     parent.settle()
     [fdp] = parent.entries(kind="fdp")
     assert fdp["direct"] is True and fdp["through"] is None
+
+
+# --- what the review of 16.3-16.8 found ---------------------------------------------------
+
+
+def _read_again(parent: Node, network: FakeNetwork, child_id: str) -> None:
+    """Harvest the child once more, whichever read (full or what changed) it asks for."""
+    index = parent.app.state.index
+    feed = f"{CHILD}/index/catalog"
+    body = network.pages[feed_url(feed, since=None)][2]
+    reading = parent.call(lambda: index.child_index(UUID(child_id)))
+    if reading.read_since is not None:
+        since = reading.read_since - timedelta(minutes=5)
+        network.serve(feed_url(feed, since=since), body)
+    parent.harvest(child_id)
+
+
+def _set(node: Node, **changes: Any) -> None:
+    settings = node.client.get("/index/settings", headers=ADMIN).json()
+    del settings["isDefault"]
+    settings.update(changes)
+    response = node.client.put("/index/settings", json=settings, headers=ADMIN)
+    assert response.status_code == 200, response.text
+
+
+def test_an_fdp_that_names_its_index_stays_an_fdp(make: Any, network: FakeNetwork) -> None:
+    """An FDP's root may say which index it belongs to; that does not make it one."""
+    serve(network)
+    _, _, root = network.pages[FDP]
+    network.serve(
+        FDP,
+        root
+        + f"\n<{FDP}> <http://purl.org/dc/terms/isPartOf> <{CHILD}/> .\n"
+        + f"<{CHILD}/> a <{FDPO}FAIRDataPointIndex> .\n",
+    )
+    parent: Node = make(PARENT)
+    assert parent.client.post("/", json={"clientUrl": FDP}).status_code == 204
+    parent.settle()
+    [entry] = parent.entries(permit="all")
+    assert entry["kind"] == "fdp"
+    assert entry["permit"] == "ACCEPTED"
+    assert parent.entry(entry["uuid"])["harvest"]["nodes"] >= 5
+
+
+def test_directory_only_holds_for_a_copied_fdp(
+    make: Any, child: Node, network: FakeNetwork
+) -> None:
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    [fdp] = parent.entries(kind="fdp")
+    response = parent.client.put(
+        f"/index/entries/{fdp['uuid']}", json={"options": {"harvest": False}}, headers=ADMIN
+    )
+    assert response.status_code == 200, response.text
+    parent.settle()
+    for _ in range(2):
+        _read_again(parent, network, added["uuid"])
+        assert parent.entry(fdp["uuid"])["harvest"]["nodes"] == 0
+        assert parent.search(q="")["totalResults"] == 0
+
+
+def test_a_rejected_copied_fdp_keeps_nothing(make: Any, child: Node, network: FakeNetwork) -> None:
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    [fdp] = parent.entries(kind="fdp")
+    parent.client.put(f"/index/entries/{fdp['uuid']}", json={"permit": "REJECTED"}, headers=ADMIN)
+    parent.settle()
+    _read_again(parent, network, added["uuid"])
+    assert parent.entry(fdp["uuid"])["harvest"]["nodes"] == 0
+
+
+def test_a_ping_for_a_copied_fdp_meets_the_approval_policy(make: Any, child: Node) -> None:
+    """The child vouched for the FDP, not for whoever pings it."""
+    parent: Node = make(PARENT)
+    parent.add_index(CHILD)
+    _set(parent, autoPermit=False)
+    assert parent.client.post("/", json={"clientUrl": FDP}).status_code == 204
+    parent.settle()
+    [fdp] = parent.entries(kind="fdp", permit="all")
+    assert fdp["direct"] is True and fdp["through"] is None
+    assert fdp["permit"] == "PENDING"
+
+
+def test_an_fdp_taken_over_is_no_longer_derived_from_the_child(make: Any, child: Node) -> None:
+    parent: Node = make(PARENT)
+    parent.add_index(CHILD)
+    assert parent.client.post("/", json={"clientUrl": FDP}).status_code == 204
+    parent.settle()
+    [fdp] = parent.entries(kind="fdp")
+    assert fdp["direct"] is True and fdp["through"] is None
+    feed = Graph().parse(
+        data=parent.client.get("/index/catalog", headers={"Accept": "text/turtle"}).text,
+        format="turtle",
+    )
+    records = list(feed.subjects(RDF.type, DCAT.CatalogRecord))
+    assert records
+    for item in records:
+        assert feed.value(item, PROV.hadPrimarySource) == URIRef(FDP)
+        derived = {str(o) for o in feed.objects(item, PROV.wasDerivedFrom)}
+        assert derived and not any(d.startswith(CHILD) for d in derived)
+        assert (item, FDPO.indexedVia, None) not in feed
+
+
+SECOND = "https://second.example.org"
+
+
+def _drop_from(node: Node, url: str) -> None:
+    """The child stops listing ``url``, and publishes that."""
+    [entry] = [e for e in node.entries() if e["clientUrl"] == url]
+    index = node.app.state.index
+    node.call(lambda: index.delete_entry(UUID(entry["uuid"])))
+    node.settle()
+    node.publish()
+
+
+def test_one_short_answer_from_a_child_removes_nothing(
+    make: Any, child: Node, network: FakeNetwork
+) -> None:
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    [fdp] = parent.entries(kind="fdp")
+    _drop_from(child, FDP)
+    for _ in range(MISSES_BEFORE_RELEASE - 1):
+        _read_again(parent, network, added["uuid"])
+        assert [e["uuid"] for e in parent.entries(kind="fdp")] == [fdp["uuid"]]
+    _read_again(parent, network, added["uuid"])
+    assert parent.entries(kind="fdp", permit="all") == []
+
+
+def test_a_rejection_outlasts_the_child_listing_it(
+    make: Any, child: Node, network: FakeNetwork
+) -> None:
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    [fdp] = parent.entries(kind="fdp")
+    parent.client.put(f"/index/entries/{fdp['uuid']}", json={"permit": "REJECTED"}, headers=ADMIN)
+    parent.settle()
+    _drop_from(child, FDP)
+    for _ in range(MISSES_BEFORE_RELEASE):
+        _read_again(parent, network, added["uuid"])
+    [kept] = parent.entries(kind="fdp", permit="rejected")
+    assert kept["uuid"] == fdp["uuid"] and kept["through"] is None
+    # Listed again: still the same entry, still rejected.
+    assert child.client.post("/", json={"clientUrl": FDP}).status_code == 204
+    child.settle()
+    child.publish()
+    _read_again(parent, network, added["uuid"])
+    [again] = parent.entries(kind="fdp", permit="all")
+    assert again["uuid"] == fdp["uuid"] and again["permit"] == "REJECTED"
+    assert parent.entry(fdp["uuid"])["harvest"]["nodes"] == 0
+
+
+def test_a_child_rejected_while_it_is_read_brings_nothing_back(make: Any, child: Node) -> None:
+    parent: Node = make(PARENT)
+    added = parent.add_index(CHILD)
+    root = child.client.get("/", headers={"Accept": "text/turtle"}).text
+    description = describe(Graph().parse(data=root, format="turtle"), f"{CHILD}/")
+    assert description is not None
+    response = parent.client.put(
+        f"/index/entries/{added['uuid']}", json={"permit": "REJECTED"}, headers=ADMIN
+    )
+    assert response.status_code == 200, response.text
+    parent.settle()
+    assert parent.entries(kind="fdp", permit="all") == []
+    index = parent.app.state.index
+
+    async def sync() -> object:
+        async with index._session_factory() as session, session.begin():  # pyright: ignore[reportPrivateUsage]
+            return await index._sync_members(session, UUID(added["uuid"]), description)  # pyright: ignore[reportPrivateUsage]
+
+    assert parent.call(sync) is None
+    assert parent.entries(kind="fdp", permit="all") == []
+
+
+def test_two_children_list_one_fdp(make: Any, child: Node, network: FakeNetwork) -> None:
+    second: Node = make(SECOND)
+    assert second.client.post("/", json={"clientUrl": FDP}).status_code == 204
+    second.settle()
+    # The second child says it read the FDP far in the future: that counts as now.
+    root = second.client.get("/", headers={"Accept": "text/turtle"}).text
+    future = re.sub(r'(fetchedAt "?)\d{4}', r"\g<1>2099", root)
+    assert future != root
+    network.serve(f"{SECOND}/", future)
+    feed = second.client.get(
+        "/index/catalog", params={"size": "500"}, headers={"Accept": "text/turtle"}
+    )
+    network.serve(feed_url(f"{SECOND}/index/catalog", since=None), feed.text)
+
+    parent: Node = make(PARENT)
+    first = parent.add_index(CHILD)
+    other = parent.add_index(SECOND)
+    [fdp] = parent.entries(kind="fdp")
+    # One entry, listed by both, copied through the first that listed it.
+    assert fdp["through"] == first["uuid"]
+    assert sorted(m["index"] for m in parent.memberships(fdp["uuid"])) == [
+        f"{CHILD}/",
+        f"{SECOND}/",
+    ]
+    assert parent.entry(other["uuid"])["childIndex"]["members"] == 1
+    nodes = parent.entry(fdp["uuid"])["harvest"]["nodes"]
+    assert nodes >= 5
+
+    # The first child leaves: the second takes the FDP over, and its copies come from it.
+    response = parent.client.put(
+        f"/index/entries/{first['uuid']}", json={"permit": "REJECTED"}, headers=ADMIN
+    )
+    assert response.status_code == 200, response.text
+    parent.settle()
+    [moved] = parent.entries(kind="fdp")
+    assert moved["uuid"] == fdp["uuid"] and moved["through"] == other["uuid"]
+    assert [m["index"] for m in parent.memberships(fdp["uuid"])] == [f"{SECOND}/"]
+    parent.harvest(other["uuid"])
+    assert parent.entry(fdp["uuid"])["harvest"]["nodes"] == nodes
+    feed_graph = Graph().parse(
+        data=parent.client.get("/index/catalog", headers={"Accept": "text/turtle"}).text,
+        format="turtle",
+    )
+    vias = {str(o) for o in feed_graph.objects(None, FDPO.indexedVia)}
+    assert vias == {f"{SECOND}/"}
+
+
+def test_what_a_child_says_is_checked() -> None:
+    long = "https://long.example.org/" + "a" * 2100
+    data = DESCRIPTION.replace(
+        "fdp-o:indexedVia <https://grand.example.org/> .",
+        f"fdp-o:indexedVia <https://grand.example.org/> , <{CHILD}/> , <{long}> .",
+    )
+    found = describe(Graph().parse(data=data, format="turtle"), f"{CHILD}/", own=f"{PARENT}/")
+    assert found is not None
+    by_iri = {m.iri: m for m in found.members}
+    # Its own IRI and an IRI no column holds are not indexes it came through.
+    assert by_iri[OTHER_FDP].via == ("https://grand.example.org/",)
+    page = f"""
+    @prefix dcat: <http://www.w3.org/ns/dcat#> .
+    @prefix foaf: <http://xmlns.com/foaf/0.1/> .
+    @prefix prov: <http://www.w3.org/ns/prov#> .
+    <{long}> a dcat:CatalogRecord ; foaf:primaryTopic <{FDP}/d1> ; prov:hadPrimarySource <{FDP}> .
+    <{CHILD}/r/2> a dcat:CatalogRecord ; foaf:primaryTopic <{FDP}/d2> ;
+        prov:hadPrimarySource <{long}> .
+    <{FDP}/d1> a dcat:Dataset .
+    <{FDP}/d2> a dcat:Dataset .
+    """
+    read = read_feed_page(
+        Graph().parse(data=page, format="turtle"),
+        f"{CHILD}/index/catalog",
+        own=None,
+        genid="urn:x:",
+    )
+    assert read.records == 2 and read.dropped == 2 and read.copies == []

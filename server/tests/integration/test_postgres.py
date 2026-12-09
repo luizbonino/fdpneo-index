@@ -16,7 +16,7 @@ from sqlalchemy import delete, func, select
 from testcontainers.community.postgres import PostgresContainer
 
 from fdpindex.cli import alembic_config
-from fdpindex.db import make_engine, make_session_factory
+from fdpindex.db import make_engine, make_session_factory, utcnow
 from fdpindex.jobs import JobRunner
 from fdpindex.models import EntryPermit, EntryState, Event, EventType, HarvestedNode, IndexEntry
 from fdpindex.outbound import OutboundClient
@@ -616,3 +616,75 @@ def test_the_url_key_migration_fills_existing_entries() -> None:
         "http://a.example.org": "//a.example.org",
         "https://b.example.org/x/": "//b.example.org/x",
     }
+
+
+def test_the_hierarchy_downgrade_removes_indexes_and_their_copies() -> None:
+    """0025 down: no child indexes and no copies before it, so they go, with their events;
+    an FDP a child listed but the index read itself stays an ordinary entry."""
+    child, copied, mine, listed = (uuid4() for _ in range(4))
+
+    async def insert(database_url: str) -> None:
+        engine = make_engine(database_url)
+        factory = make_session_factory(engine)
+        now = utcnow()
+
+        def entry(uuid: Any, url: str, kind: str = "fdp", **fields: Any) -> IndexEntry:
+            return IndexEntry(
+                uuid=uuid,
+                client_url=url,
+                kind=kind,
+                state=EntryState.VALID,
+                permit=EntryPermit.ACCEPTED,
+                created_at=now,
+                updated_at=now,
+                repository_metadata={},
+                **fields,
+            )
+
+        async with factory() as session, session.begin():
+            session.add(entry(child, "https://child.example.org/", "index"))
+            await session.flush()
+            session.add_all(
+                [
+                    entry(copied, "https://copied.example.org", direct=False, through_uuid=child),
+                    entry(mine, "https://mine.example.org"),
+                    entry(listed, "https://listed.example.org", direct=False),
+                ]
+            )
+            await session.flush()
+            for related in (child, copied, mine):
+                session.add(
+                    Event(
+                        uuid=uuid4(),
+                        type=EventType.ADMIN_TRIGGER,
+                        related_to=related,
+                        payload={},
+                        created_at=now,
+                    )
+                )
+        await engine.dispose()
+
+    async def read(database_url: str) -> tuple[set[str], int]:
+        engine = make_engine(database_url)
+        async with engine.connect() as connection:
+            urls = {
+                str(u)
+                for (u,) in await connection.execute(
+                    sqlalchemy.text("SELECT client_url FROM index_entry")
+                )
+            }
+            events = await connection.scalar(sqlalchemy.text("SELECT count(*) FROM index_event"))
+        await engine.dispose()
+        return urls, int(events or 0)
+
+    with PostgresContainer("postgres:18-alpine", driver="asyncpg") as container:
+        url = container.get_connection_url()
+        config = alembic_config(url)
+        config.attributes["configure_logger"] = False
+        command.upgrade(config, "head")
+        asyncio.run(insert(url))
+        command.downgrade(config, "0024")
+        urls, events = asyncio.run(read(url))
+        command.upgrade(config, "head")
+    assert urls == {"https://mine.example.org", "https://listed.example.org"}
+    assert events == 1

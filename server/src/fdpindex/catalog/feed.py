@@ -336,6 +336,10 @@ class CatalogFeed:
             for record in records:
                 if record.entry_uuid == uuid and kind != "index":
                     record.primary_source = str(repository or client_url)
+                    if through is None:
+                        # Read by this index itself: a copy kept from before it took the
+                        # FDP over is not derived from the child's record any more.
+                        record.derived_from = None
         chains: dict[UUID, list[str]] = {}
         copied = {e: t for e, t in harvested_by.items() if t != e}
         if copied:

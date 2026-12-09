@@ -136,7 +136,10 @@ The first release will contain:
   index below lists. The option to harvest a child's FDPs directly; health
   reports of copies say so. Client: the Index filter, the directory's
   Listed by filter, a child index's page, Listed by on an FDP's page.
-  Migration 0025.
+  After review: rejection and *directory only* hold for copied FDPs; a
+  ping for a copied FDP meets the approval policy; an FDP a child stops
+  listing leaves after three readings without it; an FDP that names its
+  index stays an FDP. Migrations 0025 and 0026.
 - **The network's benchmarks** (TASKS 15.10): the FAIR Testing Resources
   benchmarks a network profile names (ERDERA's Onboarding Benchmark, for
   one) run through FAIR Champion on every record they apply to, read from

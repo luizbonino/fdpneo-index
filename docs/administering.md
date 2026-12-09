@@ -162,7 +162,9 @@ or only what one index below lists.
 seven days. The parent reads the address, finds that it describes an index
 (`fdp-o:FAIRDataPointIndex`), and lists it as an index that **always waits
 for an administrator**, whatever the approval policy: one ping brings many
-FDPs. An administrator can also add one on the **Register** page (*Another
+FDPs. An FDP whose metadata only names an index (the one it belongs to,
+say) stays an FDP: an address is read as an index when the index is what
+it describes. An administrator can also add one on the **Register** page (*Another
 index*). Any other index that publishes the same description can be a
 child; one that does not, such as a portal's DCAT-AP catalogue, is a DCAT
 source instead.
@@ -180,10 +182,14 @@ fails its harvest with that reason.
 
 **One entry per FDP.** An FDP registered here directly stays read here; the
 child's copies of it are not used, and its page lists the child under
-*Listed by*. An FDP two children list is copied through one of them, the
-one that read it more recently by more than a day. What a child stops
-listing leaves the index unless something else lists it or it was
-registered here.
+*Listed by*. An FDP that pings this index registers here, and meets the
+approval policy as a new FDP would: the child vouched for it, not for
+whoever pings. An FDP two children list is copied through one of them; it
+moves to the other only when that one says it read the FDP more than a day
+more recently (a date in the future counts as now). What a child stops
+listing leaves the index after three of the child's readings in a row
+without it, so one short or empty answer removes nothing, and only if
+nothing else lists it and it was neither registered here nor rejected.
 
 **Every level below, cycles cut.** A grandchild's FDPs come through the
 child, with the whole chain (`fdp-o:indexedVia`). Anything that comes back
@@ -191,8 +197,10 @@ through the parent itself (A indexes B, B indexes A) is left out, and so is
 anything more than five indexes deep; the child's page counts them.
 
 **Leaving out FDPs.** Reject an FDP the child lists, and it stays rejected
-however often the child is read. Reject or delete the child, and what only
-it listed leaves the index.
+however often the child is read, also when the child stops listing it and
+lists it again; nothing is copied for it. *Directory only* holds the same
+way. Reject or delete the child, and what only it listed leaves the index
+(rejected FDPs stay, rejected).
 
 **Harvesting a child's FDPs directly.** On the child's page, *Harvest its
 FDPs directly* makes the parent check and harvest them itself, with its own

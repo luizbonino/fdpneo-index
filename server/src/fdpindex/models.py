@@ -328,6 +328,8 @@ class IndexMembership(Base):
     record_iri: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     fetched_at: Mapped[datetime | None] = mapped_column(AwareDateTime(), nullable=True)
     seen_at: Mapped[datetime] = mapped_column(AwareDateTime(), nullable=False, default=utcnow)
+    # Readings in a row of the child that no longer listed it (TASKS 16.5).
+    missed: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     __table_args__ = (
         UniqueConstraint(

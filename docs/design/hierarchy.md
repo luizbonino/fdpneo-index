@@ -311,3 +311,29 @@ non-FDP sources; "sources" or "FDPs" in the wording) touch this design too.
   them, with search counts equal to the child's; the next read asked only
   for what changed.
 
+**After review (2026-12-09).** A review of 16.3 to 16.8
+([reviews/2026-12-09-hierarchy-review.md](../reviews/2026-12-09-hierarchy-review.md))
+changed:
+
+- An address is an index when the document describes the index at that
+  address, or describes no FDP at all; an FDP naming the index it belongs
+  to stays an FDP (`describe(..., exact=True)` for entries not registered
+  as indexes).
+- Copies are stored only for accepted entries with harvest on: rejection
+  and *directory only* hold for copied FDPs, and a full read removes what
+  was stored before.
+- A ping that claims a copied entry meets the approval policy; only an
+  administrator's registration keeps it accepted.
+- Records read by this index itself no longer carry the child's record
+  (`prov:wasDerivedFrom`) after a takeover.
+- What a child stops listing leaves after `MISSES_BEFORE_RELEASE` (3)
+  readings in a row (`index_membership.missed`, migration 0026); a rejected
+  entry stays as a tombstone. The child's acceptance is re-read under a lock
+  before its members are synced.
+- Two children: a `fetchedAt` in the future counts as now, and a child that
+  gives no date keeps what it has.
+- What a child says is checked like any outside input: its IRI, directory
+  and feed, `fdp-o:indexedVia` (without the child itself, once each), record
+  IRIs and sources must be web IRIs a column holds.
+- Migration 0025's downgrade removes index entries and copied entries.
+

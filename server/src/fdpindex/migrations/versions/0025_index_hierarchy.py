@@ -92,6 +92,15 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Before 0025 there are no child indexes and no copies: older code would check an
+    # index as an FDP and walk its copies' entries as FDPs it reads itself. They go,
+    # with what hangs off them. An FDP a child listed but the index read itself
+    # (through_uuid empty) stays, as an ordinary entry.
+    op.execute(
+        "DELETE FROM index_event WHERE related_to IN"
+        " (SELECT uuid FROM index_entry WHERE kind = 'index' OR through_uuid IS NOT NULL)"
+    )
+    op.execute("DELETE FROM index_entry WHERE kind = 'index' OR through_uuid IS NOT NULL")
     op.drop_index("ix_index_membership_child_uuid", "index_membership")
     op.drop_index("ix_index_membership_index_iri", "index_membership")
     op.drop_table("index_membership")

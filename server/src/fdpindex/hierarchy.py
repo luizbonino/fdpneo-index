@@ -167,6 +167,17 @@ def _web(value: str) -> bool:
     return urlsplit(value).scheme in ("http", "https") and len(value) <= MAX_IRI
 
 
+def _via(graph: Graph, record: Node, *, besides: str | None = None) -> tuple[str, ...]:
+    """The indexes a record came through, once each, without the one describing it."""
+    found = {
+        str(v)
+        for v in graph.objects(record, FDPO.indexedVia)  # pyright: ignore[reportArgumentType]
+        if isinstance(v, URIRef) and _web(str(v))
+    }
+    found.discard(besides or "")
+    return tuple(sorted(found))
+
+
 def is_index(graph: Graph) -> bool:
     return any(isinstance(s, URIRef) for s in graph.subjects(RDF.type, INDEX))
 
@@ -204,23 +215,34 @@ def _directories_of(graph: Graph, directory: URIRef) -> dict[URIRef, URIRef]:
     return found
 
 
-def describe(graph: Graph, url: str, *, own: str | None = None) -> Description | None:
+def describe(
+    graph: Graph, url: str, *, own: str | None = None, exact: bool = False
+) -> Description | None:
     """The index ``url`` describes, or None when the document describes no index.
 
-    The described index is the one whose IRI is the URL, else the one no
-    directory of the document lists. ``own`` is the reading index's IRI: what
-    comes through it is a cycle and is left out.
+    The described index is the one whose IRI is the URL, else (unless ``exact``) the
+    one no directory of the document lists. ``exact`` is for documents that may only
+    mention an index, such as an FDP's root naming the index it belongs to.
+    ``own`` is the reading index's IRI: what comes through it is a cycle and is
+    left out.
     """
     indexes = [s for s in graph.subjects(RDF.type, INDEX) if isinstance(s, URIRef)]
     if not indexes:
         return None
     wanted = _variants(url)
     chosen = next((i for i in indexes if str(i) in wanted), None)
+    if chosen is None and exact:
+        return None
     if chosen is None:
         listed = set(graph.objects(None, DCAT.catalog))
         top = [i for i in indexes if not any(d in listed for d in _served(graph, i))]
         chosen = sorted(top or indexes, key=str)[0]
+    if not _web(str(chosen)):
+        return None
     directory, feed = _catalogues(graph, chosen)
+    # What the index says of itself is read like anything else from outside.
+    directory = directory if directory is not None and _web(str(directory)) else None
+    feed = feed if feed is not None and _web(str(feed)) else None
     description = Description(
         iri=str(chosen),
         title=_literal(graph, chosen, DCTERMS.title),
@@ -251,9 +273,7 @@ def describe(graph: Graph, url: str, *, own: str | None = None) -> Description |
         topic = next(iter(graph.objects(record, FOAF.primaryTopic)), None)  # pyright: ignore[reportArgumentType]
         if not isinstance(topic, URIRef) or (topic, RDF.type, INDEX) in graph:
             continue
-        via = tuple(
-            sorted(str(v) for v in graph.objects(record, FDPO.indexedVia) if isinstance(v, URIRef))  # pyright: ignore[reportArgumentType]
-        )
+        via = _via(graph, record, besides=str(chosen))
         if own_variants & set(via) or str(topic) in own_variants or 1 + len(via) > MAX_DEPTH:
             description.dropped += 1
             continue
@@ -280,7 +300,7 @@ def describe(graph: Graph, url: str, *, own: str | None = None) -> Description |
                 kind=kind,
                 title=_literal(graph, topic, DCTERMS.title),
                 state=STATES.get(URIRef(str(state_node)), "UNKNOWN") if state_node else "UNKNOWN",
-                record=str(record) if isinstance(record, URIRef) else None,
+                record=str(record) if isinstance(record, URIRef) and _web(str(record)) else None,
                 fetched_at=_time(graph, record, FDPO.fetchedAt),
                 via=via,
                 dcat_type=dcat_type,
@@ -333,14 +353,19 @@ def read_feed_page(graph: Graph, url: str, *, own: str | None, genid: str) -> Fe
         if not isinstance(record, URIRef) or not isinstance(topic, URIRef):
             continue
         page.records += 1
-        via = tuple(
-            sorted(str(v) for v in graph.objects(record, FDPO.indexedVia) if isinstance(v, URIRef))
-        )
-        if own_variants & set(via) or 1 + len(via) > MAX_DEPTH:
-            page.dropped += 1
-            continue
+        via = _via(graph, record)
         source = next(iter(graph.objects(record, PROV.hadPrimarySource)), None)
         member = str(source) if isinstance(source, URIRef) else None
+        if (
+            own_variants & set(via)
+            or 1 + len(via) > MAX_DEPTH
+            or not _web(str(record))
+            or (member is not None and not _web(member))
+        ):
+            # Through this index, too deep, or a record or source no IRI column holds:
+            # a source that cannot be told would make the copy the child's own.
+            page.dropped += 1
+            continue
         resources = [topic]
         resources += [
             d

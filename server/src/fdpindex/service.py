@@ -22,7 +22,7 @@ import hashlib
 import json
 import random
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
@@ -58,6 +58,7 @@ from fdpindex.hierarchy import (
     describe,
     feed_url,
     index_tree,
+    is_index,
     read_feed,
     via_condition,
 )
@@ -119,6 +120,8 @@ API_STATES = ("UNKNOWN", "ACTIVE", "INACTIVE", "UNREACHABLE", "INVALID")
 KIND_NAMES = {"fdp": "an FDP", "dcat": "a DCAT source", "index": "an index"}
 # A child's feed is read whole after this many reads of what changed (hierarchy §4.2).
 FULL_READ_EVERY = 7
+# An FDP a child stops listing leaves after this many of its readings in a row.
+MISSES_BEFORE_RELEASE = 3
 
 
 def api_state(entry: IndexEntry, valid_threshold: datetime) -> str:
@@ -260,6 +263,12 @@ def _instant(moment: datetime | None) -> str | None:
     if moment is None:
         return None
     return moment.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _first_permit(settings: IndexSettings, kind: str) -> EntryPermit:
+    """What the approval policy gives an entry that comes by ping: only FDPs are ever
+    approved without an administrator."""
+    return EntryPermit.ACCEPTED if settings.auto_permit and kind == "fdp" else EntryPermit.PENDING
 
 
 def _serialise_copies(copies: dict[str, Copy]) -> dict[str, HarvestedGraph]:
@@ -488,6 +497,7 @@ class IndexService:
         kind: str | None = None,
         *,
         claim: bool = True,
+        by_admin: bool = False,
     ) -> tuple[IndexEntry, bool]:
         """The entry of ``client_url``, created when missing.
 
@@ -496,6 +506,8 @@ class IndexService:
         (design note sources, decision 5), whatever the approval policy.
         ``claim``: a ping or a registration, which makes an entry known through a
         child index one registered here; an administrator's "check now" does not.
+        A claim by ping is approved as a new entry would be: the child vouched for
+        the entry, not for whoever pings it. A rejection stays.
         """
         now = utcnow()
         entry = await _known_entry(session, client_url)
@@ -509,6 +521,8 @@ class IndexService:
                 entry.direct = True
                 entry.through_uuid = None
                 entry.next_check_at = None
+                if not by_admin and entry.permit is EntryPermit.ACCEPTED:
+                    entry.permit = _first_permit(settings, entry.kind)
             return entry, False
         kind = kind or "fdp"
         entry = IndexEntry(
@@ -516,9 +530,7 @@ class IndexService:
             client_url=client_url,
             kind=kind,
             state=EntryState.UNKNOWN,
-            permit=EntryPermit.ACCEPTED
-            if settings.auto_permit and kind == "fdp"
-            else EntryPermit.PENDING,
+            permit=_first_permit(settings, kind),
             created_at=now,
             updated_at=now,
             repository_metadata={},
@@ -549,7 +561,7 @@ class IndexService:
             entry_id: UUID | None = None
             if client_url is not None:
                 entry, new_entry = await self._store_entry(
-                    session, client_url, settings, kind, claim=kind is not None
+                    session, client_url, settings, kind, claim=kind is not None, by_admin=True
                 )
                 if new_entry and kind in ("dcat", "index"):
                     entry.permit = EntryPermit.ACCEPTED  # an administrator registered it
@@ -722,7 +734,19 @@ class IndexService:
             return Retrieval(EntryState.INVALID, "Cannot parse metadata", None, recorded)
         detected: str | None = None
         repository: RepositoryMetadata | None
-        index = None if dcat else describe(graph, client_url, own=self.own_iri)
+        index = None
+        if not dcat:
+            # An FDP's root may name the index it belongs to; that does not make it an
+            # index. Only a document that is the index at this URL, or one that
+            # describes no FDP at all, is read as one.
+            index = describe(graph, client_url, own=self.own_iri, exact=kind != "index")
+            if (
+                index is None
+                and kind != "index"
+                and is_index(graph)
+                and extract_repository_metadata(graph, client_url) is None
+            ):
+                index = describe(graph, client_url, own=self.own_iri)
         if index is not None:
             # An index (TASKS 16.4): it says so at its root, pinged or registered as anything.
             detected = "index"
@@ -1434,6 +1458,7 @@ class IndexService:
                 row.http_last_modified = node.last_modified
                 row.stale_since = None
                 row.fetch_error = None
+                row.derived_from = None  # read here now, no longer a child's copy
                 if row.content_hash != node.content_hash:
                     changed.add(iri)
                     row.ntriples = node.ntriples
@@ -1712,10 +1737,11 @@ class IndexService:
             description, reason = await self._read_description(client_url)
             if description is not None:
                 async with self._session_factory() as session, session.begin():
-                    removed_entries = await self._sync_members(session, entry_id, description)
-                    child = await session.get(ChildIndex, entry_id)
-                    assert child is not None
-                    if child.harvest_directly:
+                    synced = await self._sync_members(session, entry_id, description)
+                    child = await session.get(ChildIndex, entry_id) if synced is not None else None
+                    if child is None:
+                        pass  # rejected or deleted while its description was read
+                    elif child.harvest_directly:
                         reason = None
                     elif child.feed is None:
                         reason = "the index publishes no catalogue feed (search is off there)"
@@ -1729,6 +1755,10 @@ class IndexService:
                         # A margin for clocks and for records changed while the last read ran.
                         since = None if full else child.read_since - timedelta(minutes=5)  # pyright: ignore[reportOptionalOperand]
                         queue = [feed_url(child.feed, since=since)]
+                if synced is None:
+                    await self._finish_harvest(harvest_ids, {"outcome": "skipped"})
+                    return
+                removed_entries = synced
             for removed in removed_entries:
                 self._notify(IndexChange("removed", removed))
             if removed_entries or description is not None:
@@ -1751,8 +1781,9 @@ class IndexService:
 
     async def _sync_members(
         self, session: AsyncSession, child_id: UUID, description: Description
-    ) -> list[UUID]:
-        """Bring what a child lists up to date; return the entries that left the index.
+    ) -> list[UUID] | None:
+        """Bring what a child lists up to date; return the entries that left the index,
+        or None when the child is no longer accepted.
 
         An FDP or source the index does not know becomes an accepted entry
         (decision 3: all the child accepts), read through the child, or by the
@@ -1761,9 +1792,20 @@ class IndexService:
         through another child, it moves only when this child read it more than a
         day more recently. A rejected one stays rejected: that is how an
         administrator leaves out single FDPs. What the child no longer lists
-        loses this membership, and leaves the index when nothing else lists it.
+        loses this membership after :data:`MISSES_BEFORE_RELEASE` readings in a
+        row (one short or empty answer removes nothing), and then leaves the index
+        when nothing else lists it. A child's ``fdp-o:fetchedAt`` counts up to now.
         """
         now = utcnow()
+        # The child is read again under a lock: one rejected or deleted while its
+        # description was read must not have its members brought back.
+        accepted = await session.scalar(
+            select(IndexEntry.uuid)
+            .where(IndexEntry.uuid == child_id, IndexEntry.permit == EntryPermit.ACCEPTED)
+            .with_for_update()
+        )
+        if accepted is None:
+            return None
         child = await session.get(ChildIndex, child_id)
         if child is None:
             child = ChildIndex(entry_uuid=child_id, iri=description.iri, directory="", indexes=[])
@@ -1781,6 +1823,8 @@ class IndexService:
             rows.setdefault(row.member_uuid, []).append(row)
         listed: set[UUID] = set()
         for member in description.members:
+            if member.fetched_at is not None and member.fetched_at > now:
+                member = replace(member, fetched_at=now)
             entry = await _known_entry(session, member.url)
             if entry is None:
                 entry = IndexEntry(
@@ -1814,10 +1858,9 @@ class IndexService:
             for row in rows.pop(entry.uuid, []):
                 await session.delete(row)
             await session.flush()
-            for index, depth in [
-                (description.iri, 1),
-                *((v, level.get(v, 2)) for v in member.via),
-            ]:
+            paths = {v: level.get(v, 2) for v in member.via}
+            paths[description.iri] = 1
+            for index, depth in paths.items():
                 session.add(
                     IndexMembership(
                         member_uuid=entry.uuid,
@@ -1831,8 +1874,14 @@ class IndexService:
                     )
                 )
         child.members = len(listed)
-        gone = list(rows)
-        for member_rows in rows.values():
+        gone: list[UUID] = []
+        for member_id, member_rows in rows.items():
+            missed = max(row.missed for row in member_rows) + 1
+            if missed < MISSES_BEFORE_RELEASE:
+                for row in member_rows:
+                    row.missed = missed
+                continue
+            gone.append(member_id)
             for row in member_rows:
                 await session.delete(row)
         await session.flush()
@@ -1840,7 +1889,8 @@ class IndexService:
 
     @staticmethod
     async def _fresher(session: AsyncSession, entry: IndexEntry, fetched: datetime | None) -> bool:
-        """Whether a child read ``entry`` more than a day after the child it comes through."""
+        """Whether a child read ``entry`` more than a day after the child it comes through.
+        One that says nothing of when it read it is not taken over by a date."""
         if fetched is None or entry.through_uuid is None:
             return False
         current = await session.scalar(
@@ -1850,13 +1900,15 @@ class IndexService:
                 IndexMembership.depth == 1,
             )
         )
-        return current is None or fetched > current + timedelta(days=1)
+        return current is not None and fetched > current + timedelta(days=1)
 
     async def _release(
         self, session: AsyncSession, child_id: UUID, members: list[UUID]
     ) -> list[UUID]:
         """Entries a child no longer lists: another child takes over the copies, or they
-        leave the index unless registered here. Returns the entries removed."""
+        leave the index unless registered here or rejected. A rejected one stays, read
+        by no one, so the rejection holds if a child lists it again. Returns the
+        entries removed."""
         removed: list[UUID] = []
         for member_id in members:
             entry = await session.get(IndexEntry, member_id)
@@ -1869,10 +1921,12 @@ class IndexService:
                     IndexMembership.child_uuid != child_id,
                     IndexMembership.depth == 1,
                 )
-                .order_by(IndexMembership.fetched_at.desc().nulls_last())
+                .order_by(IndexMembership.missed, IndexMembership.fetched_at.desc().nulls_last())
                 .limit(1)
             )
-            if other is None:
+            if other is None and entry.permit is EntryPermit.REJECTED:
+                entry.through_uuid = None
+            elif other is None:
                 await session.execute(delete(Event).where(Event.related_to == member_id))
                 await session.delete(entry)
                 removed.append(member_id)
@@ -1927,14 +1981,13 @@ class IndexService:
                 select(IndexEntry).where(IndexEntry.through_uuid == child_id)
             ):
                 through.add(member.uuid)
+                if member.permit is not EntryPermit.ACCEPTED or not member.harvest_enabled:
+                    # Rejected, waiting, or directory only: nothing is stored, and a
+                    # full read removes what was (decision 3 of the design note).
+                    continue
                 owners[member.client_url] = member.uuid
                 if member.repository_uri:
                     owners[member.repository_uri] = member.uuid
-            known: set[str] = set()
-            for entry in await session.scalars(
-                select(IndexEntry.repository_uri).where(IndexEntry.repository_uri.is_not(None))
-            ):
-                known.add(str(entry))
             fresh: dict[UUID, dict[str, Copy]] = {}
             for copy in read.copies:
                 if copy.member is None:

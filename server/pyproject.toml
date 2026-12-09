@@ -1,6 +1,6 @@
 [project]
 name = "fdpneo-index"
-version = "0.1.0"
+version = "0.1.1"
 description = "FDPneo Index — a directory of FAIR Data Points: ping intake, reachability, harvest and administration."
 readme = "README.md"
 requires-python = ">=3.12"

@@ -7,6 +7,16 @@ released together, with one version.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-09
+
+### Fixed
+
+- **DCAT sources**: a listing page that times out is read again in the walk's
+  next run, as after a 429, instead of ending the harvest there with every
+  later page unread (datos.gob.es, about six seconds a page, timed out on
+  page 23 of 105). A page that keeps timing out ends the walk after a day
+  without progress, partial, removing nothing.
+
 ## [0.1.0] - 2026-12-09
 
 The first release:

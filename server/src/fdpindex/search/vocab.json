@@ -1,11 +1,11 @@
 {
- "generated": "2026-11-19",
+ "generated": "2026-12-09",
  "sources": {
   "eu:access-right": 4,
   "eu:continent": 7,
   "eu:country": 239,
   "eu:data-theme": 14,
-  "eu:file-type": 232,
+  "eu:file-type": 233,
   "eu:frequency": 41,
   "eu:language": 47,
   "eu:licence": 175,
@@ -1482,16 +1482,16 @@
    "sv": "Saint Kitts och Nevis"
   },
   "http://publications.europa.eu/resource/authority/country/KOR": {
-   "da": "Sydkorea",
-   "de": "Südkorea",
-   "en": "South Korea",
-   "es": "Corea del Sur",
-   "fi": "Etelä-Korea",
-   "fr": "Corée du Sud",
-   "it": "Corea del Sud",
-   "nl": "Zuid-Korea",
-   "pt": "Coreia do Sul",
-   "sv": "Sydkorea"
+   "da": "Republikken Korea",
+   "de": "Republik Korea",
+   "en": "Republic of Korea",
+   "es": "República de Corea",
+   "fi": "Korean tasavalta",
+   "fr": "République de Corée",
+   "it": "Repubblica di Corea",
+   "nl": "Republiek Korea",
+   "pt": "República da Coreia",
+   "sv": "Republiken Korea"
   },
   "http://publications.europa.eu/resource/authority/country/KWT": {
    "da": "Kuwait",
@@ -3391,6 +3391,9 @@
   },
   "http://publications.europa.eu/resource/authority/file-type/HTML": {
    "en": "HTML"
+  },
+  "http://publications.europa.eu/resource/authority/file-type/HTML4EU": {
+   "en": "HTML4EU"
   },
   "http://publications.europa.eu/resource/authority/file-type/HTML5": {
    "en": "HTML5"

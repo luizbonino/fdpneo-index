@@ -1,7 +1,7 @@
 {
   "name": "fdpneo-index-client",
   "private": true,
-  "version": "0.1.0-dev",
+  "version": "0.1.0",
   "description": "FDPneo Index web client: the directory of FAIR Data Points and its administration.",
   "type": "module",
   "license": "MIT",

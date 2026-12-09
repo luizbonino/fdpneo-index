@@ -476,6 +476,53 @@ async def test_connections_are_pinned_to_the_vetted_address() -> None:
     assert network.tls_names == ["fdp.example.org"]
 
 
+class _NetworkWithout(_RecordingNetwork):
+    """A host that cannot reach some addresses (a container without IPv6)."""
+
+    def __init__(self, *unreachable: str) -> None:
+        super().__init__()
+        self.unreachable = set(unreachable)
+        self.attempts: list[str] = []
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,  # noqa: ASYNC109
+        local_address: str | None = None,
+        socket_options: object = None,
+    ) -> httpcore.AsyncNetworkStream:
+        self.attempts.append(host)
+        if host in self.unreachable:
+            raise httpcore.ConnectError("Network is unreachable")
+        return await super().connect_tcp(host, port, timeout, local_address, socket_options)
+
+
+async def test_ipv4_is_tried_first_and_every_checked_address_after() -> None:
+    """datos.gob.es has IPv6 and IPv4; a container without IPv6 still reaches it."""
+    v6, v4 = "2a02:e980:182::fd", "45.223.177.253"
+    network = _NetworkWithout(v6)
+    http, client = _pinned_client(network, {"datos.example.es": [[v6, v4]]})
+    async with http:
+        response = await client.request("GET", "https://datos.example.es/", timeout_seconds=5)
+    assert response.status == 200 and response.address == v4
+    assert network.attempts == [v4]  # IPv4 first: nothing waits on IPv6
+    # Where IPv4 fails, the other checked addresses are tried before giving up.
+    network = _NetworkWithout(v4)
+    http, client = _pinned_client(network, {"datos.example.es": [[v6, v4]]})
+    async with http:
+        response = await client.request("GET", "https://datos.example.es/", timeout_seconds=5)
+    assert response.status == 200 and response.address == v6
+    assert network.attempts == [v4, v6]
+    # None reachable: the request fails as before.
+    network = _NetworkWithout(v4, v6)
+    http, client = _pinned_client(network, {"datos.example.es": [[v6, v4]]})
+    async with http:
+        with pytest.raises(OutboundError) as caught:
+            await client.request("GET", "https://datos.example.es/", timeout_seconds=5)
+    assert caught.value.kind == "failed"
+
+
 async def test_names_sharing_an_address_do_not_share_connections() -> None:
     """A kept-open connection serves only the name its certificate was checked for."""
     network = _RecordingNetwork()

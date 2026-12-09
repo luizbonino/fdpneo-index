@@ -80,13 +80,24 @@ class OutboundResponse:
         return values[0].split(";", 1)[0].strip().lower()
 
 
+@dataclass
+class _Pin:
+    """The checked addresses of a host, in the order to try them, and the one that
+    answered."""
+
+    addresses: list[str]
+    used: str | None = None
+
+
 # Where a request may connect, by host name: set by OutboundClient for the
 # duration of each request, read by the network backend when it opens a socket.
-_PINS: ContextVar[dict[str, str] | None] = ContextVar("fdpindex_outbound_pins", default=None)
+_PINS: ContextVar[dict[str, _Pin] | None] = ContextVar("fdpindex_outbound_pins", default=None)
 
 
 class _PinnedBackend(httpcore.AsyncNetworkBackend):
-    """Opens each connection to the address its request was checked against.
+    """Opens each connection to an address its request was checked against: the
+    first that accepts it, so a name with an IPv6 address the host cannot reach is
+    reached over IPv4 (containers often have no IPv6).
 
     Fails closed: a connection for a host the current request has not checked
     (no pin) is refused rather than resolved again.
@@ -105,16 +116,26 @@ class _PinnedBackend(httpcore.AsyncNetworkBackend):
         local_address: str | None = None,
         socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
     ) -> httpcore.AsyncNetworkStream:
-        address = (_PINS.get() or {}).get(host)
-        if address is None:
+        pin = (_PINS.get() or {}).get(host)
+        if pin is None or not pin.addresses:
             raise httpcore.ConnectError(f"no checked address for {host}")
-        return await self._inner.connect_tcp(
-            address,
-            port,
-            timeout=timeout,
-            local_address=local_address,
-            socket_options=socket_options,
-        )
+        failure: Exception | None = None
+        for address in pin.addresses:
+            try:
+                stream = await self._inner.connect_tcp(
+                    address,
+                    port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=socket_options,
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout, OSError) as err:
+                failure = err
+                continue
+            pin.used = address
+            return stream
+        assert failure is not None
+        raise failure
 
     async def sleep(self, seconds: float) -> None:
         await self._inner.sleep(seconds)
@@ -152,7 +173,13 @@ def outbound_http(transport: httpx.AsyncBaseTransport | None = None) -> httpx.As
 async def system_resolver(host: str, port: int) -> list[str]:
     loop = asyncio.get_running_loop()
     infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    return sorted({str(info[4][0]) for info in infos})
+    return list(dict.fromkeys(str(info[4][0]) for info in infos))
+
+
+def _ipv4_first(addresses: list[str]) -> list[str]:
+    """IPv4 before IPv6, each in the resolver's order: IPv6 is the one more often
+    missing (a container without it), and the backend tries them in this order."""
+    return sorted(addresses, key=lambda a: ":" in a)
 
 
 # Not "private" by Python's definition, but never a public FAIR Data Point:
@@ -217,9 +244,14 @@ class OutboundClient:
     async def check_url(self, url: str) -> str | None:
         """Raise :class:`OutboundError` (``blocked``) when ``url`` may not be requested.
 
-        Returns the vetted address to connect to, or ``None`` when no pinning is
-        needed (private targets allowed, or the host is already an IP literal).
+        Returns the first vetted address to connect to, or ``None`` when no pinning
+        is needed (private targets allowed, or the host is already an IP literal).
         """
+        vetted = await self._vet(url)
+        return vetted[0] if vetted else None
+
+    async def _vet(self, url: str) -> list[str] | None:
+        """Every address of ``url``'s host, all public, IPv4 first; see :meth:`check_url`."""
         parts = urlsplit(url)
         if parts.scheme not in {"http", "https"}:
             raise OutboundError("blocked", f"unsupported URL scheme: {parts.scheme or '(none)'}")
@@ -248,7 +280,7 @@ class OutboundClient:
             if _blocked_address(address):
                 log.info("outbound_blocked_address", host=host, address=address)
                 raise OutboundError("blocked", f"{host} resolves to a non-public address")
-        return None if literal else addresses[0]
+        return None if literal else _ipv4_first(addresses)
 
     async def request(
         self,
@@ -276,7 +308,7 @@ class OutboundClient:
                 host = (urlsplit(current).hostname or "").lower()
                 if host not in allowed_hosts:
                     raise OutboundError("denied", f"Host not allowed: {host}")
-            pinned = await self.check_url(current)
+            pinned = await self._vet(current)
             try:
                 async with asyncio.timeout(timeout_seconds):
                     response = await self._send(
@@ -296,7 +328,7 @@ class OutboundClient:
                 raise OutboundError("failed", f"IO error: {err}") from err
             locations = response.headers.get("location", [])
             if response.status not in _REDIRECTS or not locations:
-                response.address = pinned or _literal(current)
+                response.address = response.address or _literal(current)
                 response.requested_url = url
                 response.request_headers = {k.lower(): [v] for k, v in request_headers.items()}
                 return response
@@ -311,20 +343,26 @@ class OutboundClient:
         url: str,
         headers: Mapping[str, str],
         content: str | None,
-        pinned: str | None,
+        pinned: list[str] | None,
         max_bytes: int,
         keep_raw: bool,
     ) -> OutboundResponse:
         target = httpx.URL(url)
         host = target.raw_host.decode("ascii")
-        # The socket goes to the checked address; the URL, Host, TLS name and the
-        # pool all keep the name. Without a checked address (an IP literal, or
-        # private targets allowed) the host itself is the pin.
-        token = _PINS.set({host: pinned or host})
+        # The socket goes to a checked address; the URL, Host, TLS name and the pool
+        # all keep the name. Without checked addresses (an IP literal, or private
+        # targets allowed) the host itself is the pin.
+        pin = _Pin(pinned or [host])
+        token = _PINS.set({host: pin})
         try:
-            return await self._receive(method, target, headers, content, url, max_bytes, keep_raw)
+            response = await self._receive(
+                method, target, headers, content, url, max_bytes, keep_raw
+            )
         finally:
             _PINS.reset(token)
+        # The address that answered; a kept-open connection was opened to the first.
+        response.address = (pin.used or pin.addresses[0]) if pinned else None
+        return response
 
     async def _receive(
         self,

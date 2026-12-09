@@ -156,6 +156,10 @@ The first release will contain:
 - **User-Agent** `fdpneo-index harvester (+https://github.com/luizbonino/fdpneo-index)`:
   some portals' firewalls (Finland's avoindata.suomi.fi) admit harvesters by
   that word and refuse other unknown agents.
+- **Outbound connections** try a host's checked addresses IPv4 first, then
+  the others in turn: an FDP or source with both IPv6 and IPv4 addresses was
+  unreachable from a host without IPv6 (Docker's default) when its IPv6
+  address sorted first (datos.gob.es).
 - **The network's benchmarks** (TASKS 15.10): the FAIR Testing Resources
   benchmarks a network profile names (ERDERA's Onboarding Benchmark, for
   one) run through FAIR Champion on every record they apply to, read from

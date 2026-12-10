@@ -14,7 +14,8 @@ test("an FDP that pings appears in the directory", async ({ page, request }) => 
     })
     .not.toHaveLength(0);
 
-  await page.goto("/");
+  // Every state: a local FDP behind the outbound guard is unreachable, not active.
+  await page.goto("/?state=ALL");
   await expect(page.getByRole("heading", { name: "FAIR Data Points" })).toBeVisible();
   const row = page.locator("table.entries tbody tr").filter({ hasText: new URL(fdp).host });
   await expect(row).toBeVisible();

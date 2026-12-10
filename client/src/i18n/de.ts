@@ -36,7 +36,7 @@ export const de: Messages = {
       INACTIVE:
         "Die Metadaten waren gültig, aber innerhalb der Gültigkeitsdauer (standardmäßig 7 Tage) wurde nichts abgerufen. Meist ein FDP, der keine Pings mehr sendet und den der Index nicht selbst prüft, etwa einer, der auf Freigabe wartet.",
       UNREACHABLE:
-        "Hat nicht geantwortet: nicht verfügbar, Zeitüberschreitung oder Serverfehler. Eine geplante Prüfung markiert einen FDP erst nach mehreren Fehlschlägen in Folge als nicht erreichbar.",
+        "Hat kein Metadatendokument geliefert: nicht verfügbar, Zeitüberschreitung oder eine HTTP-Fehlerantwort (Serverfehler oder nicht gefunden). Eine geplante Prüfung markiert einen FDP erst nach mehreren Fehlschlägen in Folge als nicht erreichbar.",
       INVALID: "Hat geantwortet, aber nicht mit verwendbaren FAIR-Data-Point-Metadaten.",
       UNKNOWN: "Gerade registriert; der erste Abruf ist noch nicht abgeschlossen.",
     },

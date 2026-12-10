@@ -6,10 +6,10 @@ Deliberate differences, all small:
 * A retrieval skipped by the retrieval rate limit does not move the entry's
   last retrieval time (the reference sets it anyway, which keeps an entry
   ``ACTIVE`` without anything having been fetched).
-* HTTP error responses are classified: ``5xx`` makes the entry
-  ``Unreachable``, other non-``2xx`` statuses ``Invalid`` (the reference
-  tries to parse any response and so reports every error page as
-  ``Invalid``).
+* An HTTP error response makes the entry ``Unreachable``, like no answer:
+  the index got no document. ``Invalid`` is for a document that is not
+  usable metadata (the reference tries to parse any response and so reports
+  every error page, a ``404`` included, as ``Invalid``).
 * An accepted entry is harvested after a retrieval found it valid, not in
   parallel with the retrieval; a harvest that reaches no node at all keeps
   the previously harvested data instead of wiping it.
@@ -726,10 +726,8 @@ class IndexService:
                 served_from=served_from,
                 server_country=server_country,
             )
-        if response.status >= 500:
-            return Retrieval(EntryState.UNREACHABLE, f"HTTP {response.status}", None, recorded)
         if not 200 <= response.status < 300:
-            return Retrieval(EntryState.INVALID, f"HTTP {response.status}", None, recorded)
+            return Retrieval(EntryState.UNREACHABLE, f"HTTP {response.status}", None, recorded)
         if response.truncated:
             return Retrieval(EntryState.INVALID, "Response too large", None, recorded)
         body, media = response.body, response.content_type

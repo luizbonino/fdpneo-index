@@ -36,7 +36,7 @@ export const fr: Messages = {
       INACTIVE:
         "Ses métadonnées étaient valides, mais rien n’a été récupéré pendant la durée de validité (7 jours par défaut). Typiquement, un FDP qui a cessé d’envoyer des pings et que l’index ne vérifie pas, par exemple un FDP en attente d’approbation.",
       UNREACHABLE:
-        "N’a pas répondu : hors service, délai dépassé ou erreur du serveur. Une vérification planifiée ne marque un FDP comme injoignable qu’après plusieurs échecs consécutifs.",
+        "N’a fourni aucun document de métadonnées : hors service, délai dépassé ou réponse d’erreur HTTP (erreur du serveur ou introuvable). Une vérification planifiée ne marque un FDP comme injoignable qu’après plusieurs échecs consécutifs.",
       INVALID: "A répondu, mais pas avec des métadonnées de FAIR Data Point exploitables.",
       UNKNOWN: "Vient d’être enregistré ; la première récupération n’est pas encore terminée.",
     },

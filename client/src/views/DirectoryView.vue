@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * The directory. Filters live in the URL (?state=&q=&sort=&page=&permit=) so
- * every view of the list can be shared and survives a reload.
+ * every view of the list can be shared and survives a reload. Without a state
+ * it shows the active entries; ?state=ALL shows every state.
  */
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -33,7 +34,7 @@ function param(name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-const state = computed(() => param("state").toUpperCase());
+const state = computed(() => param("state").toUpperCase() || "ACTIVE");
 const sortKey = computed<SortKey>(() =>
   (param("sort") as SortKey) in SORTS ? (param("sort") as SortKey) : "recent",
 );
@@ -47,7 +48,7 @@ const kind = computed(() =>
 /** "self", or an index's IRI: what that index lists (TASKS 16.6). */
 const via = computed(() => param("via"));
 const query = computed(() => ({
-  state: state.value,
+  state: state.value === "ALL" ? "" : state.value,
   kind: kind.value,
   via: via.value,
   q: param("q"),
@@ -106,15 +107,23 @@ watch(
 // their tiles appear only when some entry is in that state (or it is selected).
 const OCCASIONAL = new Set<string>(["INACTIVE", "UNKNOWN"]);
 const tiles = computed(() => [
-  { key: "", label: t("state.ALL"), count: counts.data.value?.entriesCount.ALL },
   ...ENTRY_STATES.map((s) => ({
     key: s,
     label: t(`state.${s}`),
     count: counts.data.value?.entriesCount[s],
   })).filter((tile) => !OCCASIONAL.has(tile.key) || !!tile.count || state.value === tile.key),
+  { key: "ALL", label: t("state.ALL"), count: counts.data.value?.entriesCount.ALL },
 ]);
+/** Active is the default, so its tile clears the parameter. */
+function showState(key: string) {
+  update({ state: key === "ACTIVE" ? undefined : key });
+}
 
-const filtered = computed(() => !!(state.value || param("q") || kind.value || via.value));
+// An index with no entries at all is empty, not filtered, whatever the state shown.
+const anyEntry = computed(() => (counts.data.value?.entriesCount.ALL ?? 0) > 0);
+const filtered = computed(
+  () => !!((state.value !== "ALL" && anyEntry.value) || param("q") || kind.value || via.value),
+);
 const totalPages = computed(() => entries.data.value?.totalPages ?? 0);
 
 const checkingAll = ref(false);
@@ -161,9 +170,9 @@ async function checkAll() {
       <button
         v-for="tile in tiles"
         :key="tile.key"
-        :class="['tile', `tile-${tile.key || 'ALL'}`]"
+        :class="['tile', `tile-${tile.key}`]"
         :aria-pressed="state === tile.key"
-        @click="update({ state: tile.key || undefined })"
+        @click="showState(tile.key)"
       >
         <span class="count">{{ tile.count ?? "–" }}</span>
         <span class="label">{{ tile.label }}</span>
@@ -246,7 +255,7 @@ async function checkAll() {
         <button
           v-if="filtered"
           class="btn"
-          @click="update({ state: undefined, q: undefined, kind: undefined, via: undefined })"
+          @click="update({ state: 'ALL', q: undefined, kind: undefined, via: undefined })"
         >
           {{ t("directory.clearFilters") }}
         </button>

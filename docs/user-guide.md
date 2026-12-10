@@ -14,10 +14,12 @@ their distributions (files and APIs) and data services. They register with
 the index by pinging it. The index then checks each FDP regularly and
 harvests its metadata, so you can search all of them in one place.
 
-- **Directory** (the home page): every FDP the index lists, with its state.
-  *Active* means the index reached it recently; *Unreachable* and *Invalid*
-  mean the last checks failed; *Inactive* means it has not been checked
-  for a while.
+- **Directory** (the home page): every FDP the index lists, with its state;
+  it opens on the active ones, and *All* shows every state. *Active* means
+  the index reached it recently; *Unreachable* means the last checks got no
+  metadata (no answer, or an error such as *404 Not Found*); *Invalid* means
+  an answer came but was not usable metadata; *Inactive* means it has not
+  been checked for a while.
 - **Search**: the harvested metadata of every listed FDP.
 - **SPARQL**: the same metadata as a knowledge graph, for precise questions.
 

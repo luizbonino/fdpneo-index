@@ -115,7 +115,7 @@ async def test_auto_permit_off_keeps_new_entries_pending_and_unharvested(
     [
         ("down", EntryState.UNREACHABLE, "IO error"),
         ("500", EntryState.UNREACHABLE, "HTTP 500"),
-        ("404", EntryState.INVALID, "HTTP 404"),
+        ("404", EntryState.UNREACHABLE, "HTTP 404"),
         ("garbage", EntryState.INVALID, "Cannot parse metadata"),
         ("no-repository", EntryState.INVALID, "Repository not found in metadata"),
     ],

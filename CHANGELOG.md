@@ -7,6 +7,14 @@ released together, with one version.
 
 ## [Unreleased]
 
+### Changed
+
+- **Directory**: opens on the active entries; *All* is the last tile.
+- **States**: an HTTP error answer (such as *404 Not Found*) makes an entry
+  *unreachable*, like no answer, instead of *invalid*. *Invalid* now means a
+  document came but was not usable metadata. A scheduled check still waits for
+  several failures in a row before marking an entry unreachable.
+
 ## [0.1.1] - 2026-12-09
 
 ### Fixed

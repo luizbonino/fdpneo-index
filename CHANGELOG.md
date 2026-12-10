@@ -7,6 +7,8 @@ released together, with one version.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
 ### Changed
 
 - **Directory**: opens on the active entries; *All* is the last tile.

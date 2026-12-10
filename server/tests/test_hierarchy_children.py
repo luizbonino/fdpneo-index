@@ -427,6 +427,11 @@ def test_harvesting_a_childs_fdps_directly(make: Any, child: Node, network: Fake
     )
     assert response.status_code == 200, response.text
     assert response.json()["options"]["harvestDirectly"] is True
+    # The switch reads the child again in the background. Let it finish: the unit
+    # tests' SQLite has one connection, and a session that ends while another is
+    # writing rolls those writes back (here, the harvest event below, which then
+    # never ran).
+    parent.settle()
     [fdp] = parent.entries(kind="fdp")
     assert fdp["through"] is None and fdp["direct"] is False
     # The index walks it itself now.

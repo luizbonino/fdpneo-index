@@ -81,6 +81,24 @@ describe("DirectoryView", () => {
     );
   });
 
+  it("opens on the active entries, with every state last", async () => {
+    const { wrapper, router } = await setup();
+    expect(entries).toHaveBeenLastCalledWith(expect.objectContaining({ state: "ACTIVE" }));
+    const tiles = wrapper.findAll(".tiles .tile");
+    expect(tiles[0]?.classes()).toContain("tile-ACTIVE");
+    expect(tiles[0]?.attributes("aria-pressed")).toBe("true");
+    expect(tiles.at(-1)?.classes()).toContain("tile-ALL");
+
+    await wrapper.find(".tile-ALL").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query.state).toBe("ALL");
+    expect(entries).toHaveBeenLastCalledWith(expect.objectContaining({ state: "" }));
+
+    await wrapper.find(".tile-ACTIVE").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query.state).toBeUndefined();
+  });
+
   it("shows the rare states' tiles only when they have entries or are selected", async () => {
     const { wrapper } = await setup();
     expect(wrapper.find(".tile-UNREACHABLE").exists()).toBe(true);

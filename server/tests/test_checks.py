@@ -140,9 +140,9 @@ def test_anyone_may_check_when_the_index_accepts_fdps(api: Api, network: FakeNet
     assert entries["content"] == []
 
 
-def test_a_root_that_is_not_an_fdp(api: Api) -> None:  # noqa: F811
+def test_a_root_that_is_not_there(api: Api) -> None:  # noqa: F811
     check = _check(api, "https://nothing.example.org")
-    assert check["root"]["state"] == "INVALID"
+    assert check["root"]["state"] == "UNREACHABLE"
     assert check["root"]["error"] == "HTTP 404"
     assert check["report"] is None
 

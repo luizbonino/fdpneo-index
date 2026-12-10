@@ -36,7 +36,7 @@ export const pt: Messages = {
       INACTIVE:
         "Os seus metadados eram válidos, mas nada foi obtido dentro do período de validade (7 dias, por predefinição). Normalmente, trata-se de um FDP que deixou de enviar pings e que o índice não verifica, como um que aguarda aprovação.",
       UNREACHABLE:
-        "Não respondeu: indisponível, tempo esgotado ou erro do servidor. Uma verificação agendada só marca um FDP como inacessível após várias falhas consecutivas.",
+        "Não forneceu nenhum documento de metadados: indisponível, tempo esgotado ou uma resposta de erro HTTP (erro do servidor ou não encontrado). Uma verificação agendada só marca um FDP como inacessível após várias falhas consecutivas.",
       INVALID: "Respondeu, mas não com metadados de FAIR Data Point utilizáveis.",
       UNKNOWN: "Acabado de registar; a primeira obtenção ainda não terminou.",
     },

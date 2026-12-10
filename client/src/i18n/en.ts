@@ -33,7 +33,7 @@ export const en = {
       INACTIVE:
         "Its metadata was valid, but nothing was retrieved within the valid period (7 days by default). Typically an FDP that stopped pinging and that the index does not check, such as one awaiting approval.",
       UNREACHABLE:
-        "Did not answer: down, timed out, or returned a server error. A scheduled check marks an FDP unreachable only after several failures in a row.",
+        "Gave no metadata document: down, timed out, or answered with an HTTP error (a server error, or not found). A scheduled check marks an FDP unreachable only after several failures in a row.",
       INVALID: "Answered, but not with usable FAIR Data Point metadata.",
       UNKNOWN: "Just registered; the first retrieval has not finished yet.",
     },

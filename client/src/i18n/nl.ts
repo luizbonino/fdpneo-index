@@ -35,7 +35,7 @@ export const nl: Messages = {
       INACTIVE:
         "De metadata was geldig, maar binnen de geldigheidsduur (standaard 7 dagen) is niets opgehaald. Meestal een FDP die geen pings meer stuurt en die de index niet zelf controleert, zoals een FDP die op goedkeuring wacht.",
       UNREACHABLE:
-        "Gaf geen antwoord: offline, time-out of een serverfout. Een geplande controle markeert een FDP pas als onbereikbaar na meerdere mislukte pogingen op rij.",
+        "Leverde geen metadatadocument: offline, time-out of een HTTP-foutmelding (een serverfout of niet gevonden). Een geplande controle markeert een FDP pas als onbereikbaar na meerdere mislukte pogingen op rij.",
       INVALID: "Antwoordde, maar niet met bruikbare FAIR Data Point-metadata.",
       UNKNOWN: "Net geregistreerd; het eerste ophalen is nog niet klaar.",
     },
